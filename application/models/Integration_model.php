@@ -827,11 +827,19 @@ class Integration_model extends CI_Model
         $this->ensureUserGroup($idUser, $siswaGroupId);
 
         if ($idSiswa !== null && $idSiswa > 0) {
+            $existingSiswa = $this->fetchOne(
+                'SELECT uid FROM master_siswa WHERE id_siswa = ? LIMIT 1',
+                [$idSiswa]
+            );
+            $uid = ($existingSiswa !== null && trim((string) ($existingSiswa['uid'] ?? '')) !== '')
+                ? (string) $existingSiswa['uid']
+                : $this->generateUuidV4();
             $this->execute(
-                'UPDATE master_siswa SET nisn = ?, nis = ?, nama = ?, username = ?, kelas_awal = ? WHERE id_siswa = ?',
-                [$participantCode, $nis, $name, $participantCode, $grade, $idSiswa]
+                'UPDATE master_siswa SET nisn = ?, nis = ?, nama = ?, username = ?, kelas_awal = ?, uid = ? WHERE id_siswa = ?',
+                [$participantCode, $nis, $name, $participantCode, $grade, $uid, $idSiswa]
             );
         } else {
+            $uid = $this->generateUuidV4();
             $idSiswa = $this->insertRow('master_siswa', [
                 'nisn' => $participantCode,
                 'nis' => $nis !== '' ? $nis : $participantCode,
@@ -841,9 +849,12 @@ class Integration_model extends CI_Model
                 'kelas_awal' => $grade,
                 'nik' => '',
                 'warga_negara' => 'Indonesia',
-                'uid' => $this->generateUuidV4(),
+                'uid' => $uid,
             ]);
         }
+
+        // buku_induk status=1 is required by GarudaCBT Data Siswa & Data Kelas INNER JOIN queries
+        $this->ensureBukuInduk($idSiswa, $uid, 1);
 
         // kelas_siswa for active term
         $kelasSiswa = $this->fetchOne(
@@ -949,6 +960,33 @@ class Integration_model extends CI_Model
             'id_tp' => $idTp,
             'id_smt' => $idSmt,
             'nomor_peserta' => substr($nomor, 0, 20),
+        ]);
+    }
+
+    private function ensureBukuInduk(int $idSiswa, string $uid, int $status = 1): void
+    {
+        $existing = $this->fetchOne(
+            'SELECT id_siswa, uid FROM buku_induk WHERE id_siswa = ? LIMIT 1',
+            [$idSiswa]
+        );
+        if ($existing !== null) {
+            $effectiveUid = trim((string) ($existing['uid'] ?? '')) !== '' ? (string) $existing['uid'] : $uid;
+            $this->execute(
+                'UPDATE buku_induk SET uid = ?, status = ? WHERE id_siswa = ?',
+                [$effectiveUid, $status, $idSiswa]
+            );
+
+            return;
+        }
+
+        $this->insertRow('buku_induk', [
+            'id_siswa' => $idSiswa,
+            'uid' => $uid,
+            'jml_saudara_kandung' => 0,
+            'jml_saudara_tiri' => 0,
+            'jml_saudara_angkat' => 0,
+            'tinggal_bersama' => '1',
+            'status' => $status,
         ]);
     }
 
@@ -1115,6 +1153,7 @@ class Integration_model extends CI_Model
                     if ($username !== '') {
                         $this->execute('UPDATE users SET active = 0 WHERE username = ?', [$username]);
                     }
+                    $this->execute('UPDATE buku_induk SET status = 4 WHERE id_siswa = ?', [(int) $link['id_siswa']]);
                     $deactivatedStudents++;
                 }
             }

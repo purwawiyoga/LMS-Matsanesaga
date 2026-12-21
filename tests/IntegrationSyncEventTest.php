@@ -219,6 +219,14 @@ require_once APPPATH . 'controllers' . DIRECTORY_SEPARATOR . 'Integration_api.ph
     $siswa2 = $model->fetchOne('SELECT id_siswa FROM master_siswa WHERE nisn = ?', ['4399887766']);
     garuda_test_assert($siswa1 !== null && $siswa2 !== null, 'Both students must be created in master_siswa');
 
+    $bukuInduk1 = $model->fetchOne('SELECT id_siswa, uid, status FROM buku_induk WHERE id_siswa = ?', [(int) $siswa1['id_siswa']]);
+    $bukuInduk2 = $model->fetchOne('SELECT id_siswa, uid, status FROM buku_induk WHERE id_siswa = ?', [(int) $siswa2['id_siswa']]);
+    garuda_test_assert(
+        $bukuInduk1 !== null && trim((string) $bukuInduk1['uid']) !== '' && (int) $bukuInduk1['status'] === 1
+        && $bukuInduk2 !== null && trim((string) $bukuInduk2['uid']) !== '' && (int) $bukuInduk2['status'] === 1,
+        'sync_event must provision active buku_induk rows (status=1) with non-empty uid'
+    );
+
     $sesiSiswa1 = $model->fetchOne('SELECT * FROM cbt_sesi_siswa WHERE siswa_id = ?', [(int) $siswa1['id_siswa']]);
     $nomor1 = $model->fetchOne('SELECT * FROM cbt_nomor_peserta WHERE id_siswa = ? AND id_tp = 1 AND id_smt = 1', [(int) $siswa1['id_siswa']]);
     garuda_test_assert($sesiSiswa1 !== null && $nomor1 !== null, 'cbt_sesi_siswa and cbt_nomor_peserta must be provisioned for synced students');
@@ -378,12 +386,28 @@ require_once APPPATH . 'controllers' . DIRECTORY_SEPARATOR . 'Integration_api.ph
     $bimaCount = $model->fetchOne('SELECT COUNT(*) AS cnt FROM master_siswa WHERE nisn = ?', ['0011223344']);
     garuda_test_assert((int) $bimaCount['cnt'] === 1, 'Repeated sync_master must not duplicate master_siswa rows');
 
-    $bimaRow = $model->fetchOne('SELECT id_siswa FROM master_siswa WHERE nisn = ?', ['0011223344']);
-    $kelas7B = $model->fetchOne('SELECT jumlah_siswa FROM master_kelas WHERE id_tp = 1 AND id_smt = 1 AND nama_kelas = ?', ['7B']);
+    $bimaRow = $model->fetchOne('SELECT id_siswa, uid FROM master_siswa WHERE nisn = ?', ['0011223344']);
+    $kelas7B = $model->fetchOne('SELECT id_kelas, jumlah_siswa FROM master_kelas WHERE id_tp = 1 AND id_smt = 1 AND nama_kelas = ?', ['7B']);
     $kelas7BList = ($kelas7B !== null && is_string($kelas7B['jumlah_siswa'])) ? @unserialize($kelas7B['jumlah_siswa']) : false;
     garuda_test_assert(
         $bimaRow !== null && is_array($kelas7BList) && in_array(['id' => (string) $bimaRow['id_siswa']], $kelas7BList, true),
         'sync_master must populate master_kelas.jumlah_siswa with serialized student IDs'
+    );
+
+    $bimaBukuInduk = $model->fetchOne('SELECT id_siswa, uid, status FROM buku_induk WHERE id_siswa = ?', [(int) $bimaRow['id_siswa']]);
+    garuda_test_assert(
+        $bimaBukuInduk !== null
+        && (int) $bimaBukuInduk['status'] === 1
+        && (string) $bimaBukuInduk['uid'] === (string) $bimaRow['uid'],
+        'sync_master must provision buku_induk row matching master_siswa.uid with status=1'
+    );
+    $kelasJoinCount = $model->fetchOne(
+        'SELECT COUNT(*) AS cnt FROM kelas_siswa a JOIN master_siswa b ON b.id_siswa = a.id_siswa JOIN buku_induk i ON i.id_siswa = a.id_siswa AND i.status = 1 WHERE a.id_tp = 1 AND a.id_smt = 1 AND a.id_kelas = ?',
+        [(int) $kelas7B['id_kelas']]
+    );
+    garuda_test_assert(
+        $kelasJoinCount !== null && (int) $kelasJoinCount['cnt'] >= 1,
+        'Kelas_model join query with buku_induk status=1 must include synced students'
     );
 
     // Deactivate student 202 (missing from active_workspace_student_ids) without deleting master_siswa
@@ -399,9 +423,14 @@ require_once APPPATH . 'controllers' . DIRECTORY_SEPARATOR . 'Integration_api.ph
     $citraSiswa = $model->fetchOne('SELECT id_siswa FROM master_siswa WHERE nisn = ?', ['0055667788']);
     $citraUser = $model->fetchOne('SELECT active FROM users WHERE username = ?', ['0055667788']);
     $citraLink = $model->fetchOne('SELECT is_active FROM integration_student_links WHERE workspace_participant_id = ?', ['202']);
+    $citraBukuInduk = $model->fetchOne('SELECT status FROM buku_induk WHERE id_siswa = ?', [(int) $citraSiswa['id_siswa']]);
     garuda_test_assert(
         $citraSiswa !== null && $citraUser !== null && (int) $citraUser['active'] === 0 && (int) $citraLink['is_active'] === 0,
         'Deactivated student must keep master_siswa row while setting active=0 and is_active=0'
+    );
+    garuda_test_assert(
+        $citraBukuInduk !== null && (int) $citraBukuInduk['status'] === 4,
+        'Deactivated student must have buku_induk.status updated to 4 while preserving master_siswa row'
     );
 
     echo "[PASS] IntegrationSyncEventTest\n";

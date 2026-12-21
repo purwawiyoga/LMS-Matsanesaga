@@ -243,6 +243,16 @@ if (! function_exists('garuda_test_create_sqlite_db')) {
             uid TEXT NOT NULL UNIQUE
         );
 
+        CREATE TABLE buku_induk (
+            id_siswa INTEGER PRIMARY KEY,
+            uid TEXT NOT NULL,
+            jml_saudara_kandung INTEGER NOT NULL DEFAULT 0,
+            jml_saudara_tiri INTEGER NOT NULL DEFAULT 0,
+            jml_saudara_angkat INTEGER NOT NULL DEFAULT 0,
+            tinggal_bersama TEXT NOT NULL DEFAULT '1',
+            status INTEGER DEFAULT 1
+        );
+
         CREATE TABLE master_guru (
             id_guru INTEGER PRIMARY KEY AUTOINCREMENT,
             id_user INTEGER NULL,
