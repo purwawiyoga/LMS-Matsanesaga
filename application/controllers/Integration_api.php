@@ -154,6 +154,7 @@ class Integration_api extends CI_Controller
         }
 
         try {
+            @set_time_limit(120);
             $result = $this->integrationModel->syncEvent($payload);
 
             return $this->jsonResponse($result, 200);
@@ -169,6 +170,83 @@ class Integration_api extends CI_Controller
             return $this->jsonResponse(array(
                 'status' => 'error',
                 'code' => 'sync_internal_error',
+                'message' => $e->getMessage(),
+            ), 500);
+        }
+    }
+
+    /**
+     * POST /integration_api/sync_master
+     *
+     * Layer 1: Synchronize active term master data (classes, subjects, teachers, active students).
+     *
+     * @return array{status:int, headers:array<string, string>, body:string, json:?array<string, mixed>}|null
+     */
+    public function sync_master()
+    {
+        $authError = $this->authenticateIncomingRequest();
+        if ($authError !== null) {
+            return $authError;
+        }
+
+        $server = $this->resolveServer();
+        $method = strtoupper((string) ($server['REQUEST_METHOD'] ?? 'POST'));
+        if ($method !== 'POST') {
+            return $this->jsonResponse(array(
+                'status' => 'error',
+                'code' => 'method_not_allowed',
+                'message' => 'Only POST method is allowed for sync_master.',
+            ), 405);
+        }
+
+        $rawBody = $this->resolveRawBody();
+        $payload = json_decode($rawBody, true);
+        if (! is_array($payload)) {
+            return $this->jsonResponse(array(
+                'status' => 'error',
+                'code' => 'invalid_json',
+                'message' => 'Request body must be a valid JSON object.',
+            ), 422);
+        }
+
+        $config = $this->integrationClient->getConfig();
+        $enabledParticipantTypes = is_array($config['enabled_participant_types'] ?? null)
+            ? $config['enabled_participant_types']
+            : array('student');
+        $students = $payload['students'] ?? array();
+        if (is_array($students)) {
+            foreach ($students as $student) {
+                if (! is_array($student)) {
+                    continue;
+                }
+                $participantType = trim((string) ($student['participant_type'] ?? 'student'));
+                if (! in_array($participantType, $enabledParticipantTypes, true)) {
+                    return $this->jsonResponse(array(
+                        'status' => 'error',
+                        'code' => 'unsupported_participant_type',
+                        'message' => "Participant type '{$participantType}' is not enabled in Stage 1.",
+                    ), 422);
+                }
+            }
+        }
+
+        try {
+            @set_time_limit(120);
+            $result = $this->integrationModel->syncMaster($payload);
+
+            return $this->jsonResponse($result, 200);
+        } catch (IntegrationValidationException $e) {
+            $body = array_merge(array(
+                'status' => 'error',
+                'code' => $e->getErrorCode(),
+                'message' => $e->getMessage(),
+            ), $e->getContext());
+
+            return $this->jsonResponse($body, $e->getHttpStatus());
+        } catch (Throwable $e) {
+            return $this->jsonResponse(array(
+                'status' => 'error',
+                'code' => 'sync_master_internal_error',
                 'message' => $e->getMessage(),
             ), 500);
         }

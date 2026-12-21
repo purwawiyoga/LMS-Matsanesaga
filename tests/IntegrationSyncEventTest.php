@@ -302,5 +302,92 @@ require_once APPPATH . 'controllers' . DIRECTORY_SEPARATOR . 'Integration_api.ph
     );
     garuda_test_assert(count($outboxTransportCalls) === 2, 'retry_outbox must invoke Integration_client::sendResult');
 
+    // 7. Layer 1: sync_master endpoint (classes, subjects, teachers, students, fast unusable hash, term mismatch, Stage-1 allowlist, deactivation)
+    $masterPayload = [
+        'academic_year' => '2026/2027',
+        'semester' => 'ganjil',
+        'classes' => [
+            ['group_label' => '7B', 'grade' => 7],
+            ['group_label' => '8A', 'grade' => 8],
+        ],
+        'subjects' => [
+            ['name' => 'Bahasa Indonesia', 'code' => 'BIN'],
+            ['name' => 'IPA Terpadu', 'code' => 'IPA'],
+        ],
+        'teachers' => [
+            ['workspace_user_id' => 21, 'nip_nik' => '198801012015011009', 'name' => 'Siti Aminah'],
+        ],
+        'students' => [
+            [
+                'participant_type' => 'student',
+                'workspace_participant_id' => '201',
+                'participant_code' => '0011223344',
+                'nis' => '25001',
+                'name' => 'Bima Pratama',
+                'group_label' => '7B',
+                'grade' => 7,
+            ],
+            [
+                'participant_type' => 'student',
+                'workspace_participant_id' => '202',
+                'participant_code' => '0055667788',
+                'nis' => '25002',
+                'name' => 'Citra Dewi',
+                'group_label' => '8A',
+                'grade' => 8,
+            ],
+        ],
+    ];
+
+    $masterTermMismatch = $callApi('POST', '/integration_api/sync_master', array_merge($masterPayload, ['semester' => 'genap']));
+    garuda_test_assert($masterTermMismatch['status'] === 422 && ($masterTermMismatch['json']['code'] ?? '') === 'term_mismatch', 'sync_master must reject mismatched term with 422');
+
+    $masterBadParticipant = $masterPayload;
+    $masterBadParticipant['students'][0]['participant_type'] = 'ppdb_applicant';
+    $masterBadResp = $callApi('POST', '/integration_api/sync_master', $masterBadParticipant);
+    garuda_test_assert($masterBadResp['status'] === 422 && ($masterBadResp['json']['code'] ?? '') === 'unsupported_participant_type', 'sync_master must reject non-enabled participant_type with 422');
+
+    $masterOk1 = $callApi('POST', '/integration_api/sync_master', $masterPayload);
+    garuda_test_assert(
+        $masterOk1['status'] === 200
+        && ($masterOk1['json']['status'] ?? '') === 'ok'
+        && (int) $masterOk1['json']['synced_classes'] === 2
+        && (int) $masterOk1['json']['synced_subjects'] === 2
+        && (int) $masterOk1['json']['synced_teachers'] === 1
+        && (int) $masterOk1['json']['synced_students'] === 2,
+        'First sync_master must sync classes, subjects, teachers, and students'
+    );
+
+    $bimaUser = $model->fetchOne('SELECT password, active FROM users WHERE username = ?', ['0011223344']);
+    garuda_test_assert(
+        $bimaUser !== null
+        && str_starts_with((string) $bimaUser['password'], '!SSO_DISABLED!')
+        && password_verify('anything', (string) $bimaUser['password']) === false,
+        'Synced SSO users must store locked !SSO_DISABLED! hash that cannot pass password_verify()'
+    );
+
+    $masterOk2 = $callApi('POST', '/integration_api/sync_master', $masterPayload);
+    garuda_test_assert($masterOk2['status'] === 200, 'Repeated sync_master must be idempotent');
+    $bimaCount = $model->fetchOne('SELECT COUNT(*) AS cnt FROM master_siswa WHERE nisn = ?', ['0011223344']);
+    garuda_test_assert((int) $bimaCount['cnt'] === 1, 'Repeated sync_master must not duplicate master_siswa rows');
+
+    // Deactivate student 202 (missing from active_workspace_student_ids) without deleting master_siswa
+    $masterDeact = $masterPayload;
+    $masterDeact['students'] = [$masterPayload['students'][0]];
+    $masterDeact['deactivate_missing_students'] = true;
+    $masterDeact['active_workspace_student_ids'] = ['101', '201'];
+    $masterDeactResp = $callApi('POST', '/integration_api/sync_master', $masterDeact);
+    garuda_test_assert(
+        $masterDeactResp['status'] === 200 && (int) $masterDeactResp['json']['deactivated_students'] >= 1,
+        'sync_master with deactivate_missing_students must deactivate removed students'
+    );
+    $citraSiswa = $model->fetchOne('SELECT id_siswa FROM master_siswa WHERE nisn = ?', ['0055667788']);
+    $citraUser = $model->fetchOne('SELECT active FROM users WHERE username = ?', ['0055667788']);
+    $citraLink = $model->fetchOne('SELECT is_active FROM integration_student_links WHERE workspace_participant_id = ?', ['202']);
+    garuda_test_assert(
+        $citraSiswa !== null && $citraUser !== null && (int) $citraUser['active'] === 0 && (int) $citraLink['is_active'] === 0,
+        'Deactivated student must keep master_siswa row while setting active=0 and is_active=0'
+    );
+
     echo "[PASS] IntegrationSyncEventTest\n";
 })();

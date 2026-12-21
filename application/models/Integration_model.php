@@ -586,7 +586,7 @@ class Integration_model extends CI_Model
 
     private function makeUnusablePasswordHash(): string
     {
-        return password_hash(bin2hex(random_bytes(32)), PASSWORD_BCRYPT);
+        return '!SSO_DISABLED!' . bin2hex(random_bytes(24));
     }
 
     /**
@@ -916,6 +916,183 @@ class Integration_model extends CI_Model
             'id_smt' => $idSmt,
             'nomor_peserta' => substr($nomor, 0, 20),
         ]);
+    }
+
+    /**
+     * Layer 1: Idempotently synchronize term master data (classes, subjects, teachers, active students).
+     *
+     * @param array<string, mixed> $payload
+     * @return array<string, mixed>
+     */
+    public function syncMaster(array $payload): array
+    {
+        $academicYear = trim((string) ($payload['academic_year'] ?? ''));
+        $semester = trim((string) ($payload['semester'] ?? ''));
+
+        $termCheck = $this->validateActiveTerm($academicYear, $semester);
+        if (! $termCheck['valid']) {
+            throw new IntegrationValidationException(
+                'term_mismatch',
+                (string) $termCheck['message'],
+                422,
+                ['garuda_active_term' => $termCheck['active_term']]
+            );
+        }
+
+        /** @var array<string, mixed> $activeTerm */
+        $activeTerm = $termCheck['active_term'];
+        $idTp = (int) $activeTerm['id_tp'];
+        $idSmt = (int) $activeTerm['id_smt'];
+
+        $classesInput = is_array($payload['classes'] ?? null) ? $payload['classes'] : [];
+        $subjectsInput = is_array($payload['subjects'] ?? null) ? $payload['subjects'] : [];
+        $teachersInput = is_array($payload['teachers'] ?? null) ? $payload['teachers'] : [];
+        $studentsInput = is_array($payload['students'] ?? null) ? $payload['students'] : [];
+        $deactivateMissing = ! empty($payload['deactivate_missing_students']);
+        $activeWorkspaceIds = is_array($payload['active_workspace_student_ids'] ?? null)
+            ? array_values(array_unique(array_filter(array_map(
+                static fn ($id): string => trim((string) $id),
+                $payload['active_workspace_student_ids']
+            ), static fn (string $id): bool => $id !== '')))
+            : null;
+
+        foreach ($studentsInput as $studentItem) {
+            if (! is_array($studentItem)) {
+                continue;
+            }
+            $participantType = trim((string) ($studentItem['participant_type'] ?? 'student'));
+            if ($participantType !== 'student') {
+                throw new IntegrationValidationException(
+                    'unsupported_participant_type',
+                    "Participant type '{$participantType}' is not enabled in Stage 1."
+                );
+            }
+        }
+
+        $now = $this->nowString();
+
+        return $this->transaction(function () use (
+            $activeTerm,
+            $idTp,
+            $idSmt,
+            $classesInput,
+            $subjectsInput,
+            $teachersInput,
+            $studentsInput,
+            $deactivateMissing,
+            $activeWorkspaceIds,
+            $now
+        ): array {
+            $syncedClassIds = [];
+            foreach ($classesInput as $classItem) {
+                if (! is_array($classItem)) {
+                    continue;
+                }
+                $groupLabel = trim((string) ($classItem['group_label'] ?? ''));
+                if ($groupLabel === '') {
+                    continue;
+                }
+                $grade = max(1, (int) ($classItem['grade'] ?? 7));
+                $syncedClassIds[] = $this->resolveOrCreateKelas($idTp, $idSmt, $groupLabel, $grade);
+            }
+            $syncedClassIds = array_values(array_unique($syncedClassIds));
+
+            $syncedSubjectIds = [];
+            foreach ($subjectsInput as $subjectItem) {
+                if (! is_array($subjectItem)) {
+                    continue;
+                }
+                $name = trim((string) ($subjectItem['name'] ?? ''));
+                if ($name === '') {
+                    continue;
+                }
+                $code = isset($subjectItem['code']) && trim((string) $subjectItem['code']) !== ''
+                    ? trim((string) $subjectItem['code'])
+                    : null;
+                $syncedSubjectIds[] = $this->resolveOrCreateMapel($name, $code);
+            }
+            $syncedSubjectIds = array_values(array_unique($syncedSubjectIds));
+
+            $syncedTeacherIds = [];
+            foreach ($teachersInput as $teacherItem) {
+                if (! is_array($teacherItem)) {
+                    continue;
+                }
+                $res = $this->upsertTeacher($teacherItem);
+                $syncedTeacherIds[] = $res['id_guru'];
+            }
+            $syncedTeacherIds = array_values(array_unique($syncedTeacherIds));
+
+            $syncedStudentIds = [];
+            $conflicts = [];
+            foreach ($studentsInput as $studentItem) {
+                if (! is_array($studentItem)) {
+                    continue;
+                }
+                $grade = max(1, (int) ($studentItem['grade'] ?? 7));
+                $groupLabel = trim((string) ($studentItem['group_label'] ?? 'UMUM'));
+                if ($groupLabel === '') {
+                    $groupLabel = 'UMUM';
+                }
+                $idKelas = $this->resolveOrCreateKelas($idTp, $idSmt, $groupLabel, $grade);
+                try {
+                    $res = $this->upsertStudent($studentItem, $idTp, $idSmt, $idKelas);
+                    $syncedStudentIds[] = $res['id_siswa'];
+                } catch (IntegrationValidationException $e) {
+                    if ($e->getErrorCode() === 'nisn_conflict') {
+                        $conflicts[] = [
+                            'workspace_participant_id' => trim((string) ($studentItem['workspace_participant_id'] ?? '')),
+                            'participant_code' => trim((string) ($studentItem['participant_code'] ?? '')),
+                            'name' => trim((string) ($studentItem['name'] ?? '')),
+                            'code' => 'nisn_conflict',
+                            'message' => $e->getMessage(),
+                        ];
+
+                        continue;
+                    }
+                    throw $e;
+                }
+            }
+            $syncedStudentIds = array_values(array_unique($syncedStudentIds));
+
+            $deactivatedStudents = 0;
+            if ($deactivateMissing && $activeWorkspaceIds !== null) {
+                $activeSet = array_fill_keys($activeWorkspaceIds, true);
+                $links = $this->fetchAll(
+                    "SELECT id, workspace_participant_id, id_siswa, participant_code, is_active FROM integration_student_links WHERE participant_type = 'student' AND is_active = 1"
+                );
+                foreach ($links as $link) {
+                    $wpId = (string) $link['workspace_participant_id'];
+                    if (isset($activeSet[$wpId])) {
+                        continue;
+                    }
+                    $this->execute(
+                        'UPDATE integration_student_links SET is_active = 0, updated_at = ? WHERE id = ?',
+                        [$now, (int) $link['id']]
+                    );
+                    $siswaRow = $this->fetchOne(
+                        'SELECT username FROM master_siswa WHERE id_siswa = ? LIMIT 1',
+                        [(int) $link['id_siswa']]
+                    );
+                    $username = $siswaRow !== null ? (string) $siswaRow['username'] : (string) $link['participant_code'];
+                    if ($username !== '') {
+                        $this->execute('UPDATE users SET active = 0 WHERE username = ?', [$username]);
+                    }
+                    $deactivatedStudents++;
+                }
+            }
+
+            return [
+                'status' => 'ok',
+                'active_term' => $activeTerm,
+                'synced_classes' => count($syncedClassIds),
+                'synced_subjects' => count($syncedSubjectIds),
+                'synced_teachers' => count($syncedTeacherIds),
+                'synced_students' => count($syncedStudentIds),
+                'deactivated_students' => $deactivatedStudents,
+                'conflicts' => $conflicts,
+            ];
+        });
     }
 
     /**
