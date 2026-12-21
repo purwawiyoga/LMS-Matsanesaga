@@ -18,3 +18,11 @@ application/logs/*
 /orm/
 #/vendor/
 /nbproject/private/
+
+# CBT integration local secrets & test artifacts
+application/config/integration.local.php
+.env
+tests/*.sqlite
+tests/*.sqlite3
+tests/tmp/
+

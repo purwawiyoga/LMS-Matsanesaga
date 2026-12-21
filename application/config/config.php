@@ -26,8 +26,7 @@ $config['uri_protocol']	= 'REQUEST_URI';
 $config['url_suffix'] = '';
 $config['language']	= 'indonesian';
 $config['charset'] = 'UTF-8';
-$config['enable_hooks'] = FALSE;
-//$config['enable_hooks'] = TRUE;
+$config['enable_hooks'] = TRUE;
 $config['subclass_prefix'] = 'MY_';
 
 $config['composer_autoload'] = FALSE;
@@ -47,8 +46,19 @@ $config['error_views_path'] = '';
 $config['cache_path'] = '';
 $config['cache_query_string'] = FALSE;
 
-//$config['encryption_key'] = '';
-$config['encryption_key'] = '498f8140edc311eb94b9c83dd4416dc8';
+$integrationLocalConfig = array();
+$integrationLocalFile = __DIR__ . '/integration.local.php';
+if (is_file($integrationLocalFile)) {
+    $loadedLocalConfig = require $integrationLocalFile;
+    if (is_array($loadedLocalConfig)) {
+        $integrationLocalConfig = $loadedLocalConfig;
+    }
+}
+
+$envEncryptionKey = getenv('GARUDACBT_ENCRYPTION_KEY');
+$config['encryption_key'] = (is_string($envEncryptionKey) && trim($envEncryptionKey) !== '')
+    ? trim($envEncryptionKey)
+    : (is_string($integrationLocalConfig['encryption_key'] ?? null) ? trim($integrationLocalConfig['encryption_key']) : '');
 
 /*
 |--------------------------------------------------------------------------
@@ -104,7 +114,7 @@ $config['encryption_key'] = '498f8140edc311eb94b9c83dd4416dc8';
 $config['sess_driver'] = 'files';
 $config['sess_cookie_name'] = 'ci_session';
 $config['sess_expiration'] = 7200 * 12; // 1 jam
-$config['sess_save_path'] = NULL;
+$config['sess_save_path'] = APPPATH . 'cache/sessions';
 $config['sess_match_ip'] = FALSE;
 $config['sess_time_to_update'] = 3000;
 $config['sess_regenerate_destroy'] = FALSE;
@@ -128,7 +138,7 @@ $config['cookie_prefix']	= '';
 $config['cookie_domain']	= '';
 $config['cookie_path']		= '/';
 $config['cookie_secure']	= FALSE;
-$config['cookie_httponly'] 	= FALSE;
+$config['cookie_httponly'] 	= TRUE;
 // [PATCH Issue #35] Cookie SameSite untuk kompatibilitas iOS Safari & mobile browsers
 $config['cookie_samesite'] 	= 'Lax';
 $config['sess_samesite'] 	= 'Lax';
@@ -200,7 +210,8 @@ $config['csrf_regenerate'] = FALSE;
 $config['csrf_exclude_uris'] = array(
     'kelasmateri/saveMateri',
     'kelasmateri/uploadfile',
-    'kelasmateri/deletefile'
+    'kelasmateri/deletefile',
+    'integration_api/.*'
 );
 
 /*

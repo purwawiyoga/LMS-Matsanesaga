@@ -1,0 +1,163 @@
+name: deploy
+
+on:
+  push:
+    branches:
+      - master
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-garudacbt-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify-and-deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # v2
+        with:
+          php-version: ${{ vars.HOSTINGER_PHP_VERSION || '8.2' }}
+          extensions: mysqli, pdo, pdo_mysql, pdo_sqlite, sqlite3, curl, json, mbstring
+          coverage: none
+
+      - name: Pre-deploy lint and integration tests
+        run: |
+          set -euo pipefail
+          files=(
+            application/controllers/Sso.php
+            application/controllers/Integration_api.php
+            application/models/Integration_model.php
+            application/libraries/Integration_client.php
+            application/hooks/Integration_hooks.php
+            application/config/integration.php
+            application/config/config.php
+            application/config/hooks.php
+            scripts/migrate_cbt_integration.php
+            scripts/integration_retry_outbox.php
+          )
+          shopt -s nullglob
+          files+=(tests/*.php)
+          for file in "${files[@]}"; do
+            php -l "${file}"
+          done
+          php tests/run_all.php
+
+      - name: Validate Hostinger SSH configuration
+        env:
+          HOSTINGER_SSH_HOST: ${{ secrets.HOSTINGER_SSH_HOST }}
+          HOSTINGER_SSH_USER: ${{ secrets.HOSTINGER_SSH_USER }}
+          HOSTINGER_SSH_KEY: ${{ secrets.HOSTINGER_SSH_KEY }}
+          HOSTINGER_DEPLOY_PATH: ${{ secrets.HOSTINGER_DEPLOY_PATH }}
+        run: |
+          missing=()
+          [ -n "${HOSTINGER_SSH_HOST}" ] || missing+=("HOSTINGER_SSH_HOST")
+          [ -n "${HOSTINGER_SSH_USER}" ] || missing+=("HOSTINGER_SSH_USER")
+          [ -n "${HOSTINGER_SSH_KEY}" ] || missing+=("HOSTINGER_SSH_KEY")
+          [ -n "${HOSTINGER_DEPLOY_PATH}" ] || missing+=("HOSTINGER_DEPLOY_PATH")
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Missing required Hostinger GitHub Secrets: ${missing[*]}. Configure them in Settings -> Secrets and variables -> Actions (see docs/deployment.md)."
+            exit 1
+          fi
+
+      - name: Configure SSH key
+        env:
+          HOSTINGER_SSH_KEY: ${{ secrets.HOSTINGER_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "${HOSTINGER_SSH_KEY}" > ~/.ssh/hostinger_deploy
+          chmod 600 ~/.ssh/hostinger_deploy
+
+      - name: Sync GarudaCBT application to Hostinger
+        env:
+          HOSTINGER_SSH_HOST: ${{ secrets.HOSTINGER_SSH_HOST }}
+          HOSTINGER_SSH_PORT: ${{ secrets.HOSTINGER_SSH_PORT }}
+          HOSTINGER_SSH_USER: ${{ secrets.HOSTINGER_SSH_USER }}
+          HOSTINGER_DEPLOY_PATH: ${{ secrets.HOSTINGER_DEPLOY_PATH }}
+        run: |
+          SSH_PORT="${HOSTINGER_SSH_PORT:-65002}"
+          DEPLOY_PATH="${HOSTINGER_DEPLOY_PATH%/}"
+          rsync -az --delete \
+            -e "ssh -i ~/.ssh/hostinger_deploy -p ${SSH_PORT} -o StrictHostKeyChecking=accept-new" \
+            --exclude='.git/' \
+            --exclude='.github/' \
+            --exclude='.agents/' \
+            --exclude='.claude/' \
+            --exclude='.hostinger/' \
+            --exclude='.idea/' \
+            --exclude='.env' \
+            --exclude='.env.*' \
+            --exclude='application/config/database.php' \
+            --exclude='application/config/integration.local.php' \
+            --exclude='uploads/' \
+            --exclude='backups/' \
+            --exclude='application/cache/' \
+            --exclude='application/logs/' \
+            --exclude='.well-known/' \
+            --exclude='cgi-bin/' \
+            --exclude='installer/' \
+            --exclude='tests/' \
+            --exclude='docker/' \
+            --exclude='Dockerfile' \
+            --exclude='docker-compose.yml' \
+            --exclude='DOCKER_GUIDE.md' \
+            --exclude='*.sqlite*' \
+            --exclude='*.log' \
+            --exclude='*.iml' \
+            ./ "${HOSTINGER_SSH_USER}@${HOSTINGER_SSH_HOST}:${DEPLOY_PATH}/"
+
+      - name: Run post-deploy tasks on Hostinger
+        env:
+          HOSTINGER_SSH_HOST: ${{ secrets.HOSTINGER_SSH_HOST }}
+          HOSTINGER_SSH_PORT: ${{ secrets.HOSTINGER_SSH_PORT }}
+          HOSTINGER_SSH_USER: ${{ secrets.HOSTINGER_SSH_USER }}
+          HOSTINGER_DEPLOY_PATH: ${{ secrets.HOSTINGER_DEPLOY_PATH }}
+          HOSTINGER_PHP_BIN: ${{ vars.HOSTINGER_PHP_BIN || 'php' }}
+        run: |
+          SSH_PORT="${HOSTINGER_SSH_PORT:-65002}"
+          DEPLOY_PATH="${HOSTINGER_DEPLOY_PATH%/}"
+          ssh -i ~/.ssh/hostinger_deploy -p "${SSH_PORT}" -o StrictHostKeyChecking=accept-new "${HOSTINGER_SSH_USER}@${HOSTINGER_SSH_HOST}" \
+            "bash -s -- '${DEPLOY_PATH}' '${HOSTINGER_PHP_BIN}'" <<'EOF'
+          set -euo pipefail
+          DEPLOY_PATH="$1"
+          PHP_BIN="$2"
+          cd "${DEPLOY_PATH}"
+          mkdir -p \
+            uploads/bank_soal \
+            uploads/file_siswa \
+            uploads/foto_siswa \
+            uploads/import \
+            uploads/materi \
+            uploads/profiles \
+            uploads/settings \
+            uploads/temp \
+            uploads/tugas \
+            backups \
+            application/cache/sessions \
+            application/logs
+          if [ -f application/config/database.php ] && ! grep -q '%DATABASE%' application/config/database.php; then
+            "${PHP_BIN}" scripts/migrate_cbt_integration.php
+          else
+            echo "[INFO] Skipping additive CBT migration: application/config/database.php is missing or still uses placeholder values."
+          fi
+          if [ -f application/config/integration.local.php ]; then
+            "${PHP_BIN}" scripts/integration_retry_outbox.php --limit=50 || true
+          else
+            echo "[INFO] Skipping outbox flush: application/config/integration.local.php is not configured yet."
+          fi
+          EOF
+
+      - name: Cleanup SSH key
+        if: always()
+        run: rm -f ~/.ssh/hostinger_deploy

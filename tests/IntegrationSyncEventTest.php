@@ -1,0 +1,306 @@
+<?php
+
+declare(strict_types=1);
+
+require_once __DIR__ . '/bootstrap.php';
+require_once APPPATH . 'controllers' . DIRECTORY_SEPARATOR . 'Integration_api.php';
+
+(static function (): void {
+    $pdo = garuda_test_create_sqlite_db();
+    $model = new Integration_model($pdo);
+
+    $key = 'ws-cbt-key';
+    $secret = 'garuda-test-hmac-secret-999999999';
+    $outboxTransportCalls = [];
+    $outboxShouldSucceed = true;
+
+    $config = [
+        'workspace_url' => 'https://workspace.example.test',
+        'integration_key' => $key,
+        'hmac_secret' => $secret,
+        'hmac_secrets' => [$key => $secret],
+        'allowed_ips' => ['127.0.0.1'],
+        'hmac_tolerance_seconds' => 300,
+        'http_timeout_seconds' => 5,
+        'verify_ssl' => true,
+        'enabled_event_sources' => ['exam_schedule'],
+        'enabled_audience_types' => ['internal_student'],
+        'enabled_participant_types' => ['student'],
+    ];
+
+    $signer = new Integration_client(['config' => $config, 'db' => $pdo]);
+
+    $api = new Integration_api([
+        'db' => $pdo,
+        'config' => $config,
+        'test_mode' => true,
+        'http_transport' => static function ($method, $url, $headers, $rawBody, $timeout) use (&$outboxTransportCalls, &$outboxShouldSucceed): array {
+            $outboxTransportCalls[] = compact('method', 'url', 'headers', 'rawBody', 'timeout');
+            if (! $outboxShouldSucceed) {
+                return [
+                    'status' => 503,
+                    'body' => json_encode(['status' => 'error', 'message' => 'Upstream unavailable']),
+                    'error' => 'HTTP 503',
+                ];
+            }
+
+            return [
+                'status' => 200,
+                'body' => json_encode(['status' => 'ok', 'accepted' => true]),
+            ];
+        },
+    ]);
+
+    $callApi = static function (string $method, string $path, ?array $payload = null, ?array $overrideHeaders = null, ?string $remoteAddr = '127.0.0.1') use ($api, $signer, $key): array {
+        $rawBody = $payload !== null ? (string) json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) : '';
+        $headers = $overrideHeaders ?? $signer->signHeaders($method, $path, $rawBody, $key);
+        $server = [
+            'REQUEST_METHOD' => strtoupper($method),
+            'REQUEST_URI' => $path,
+            'REMOTE_ADDR' => $remoteAddr,
+        ];
+
+        $api->setRequestContext($server, $rawBody, $headers);
+        $action = ltrim((string) basename($path), '/');
+        $response = $api->{$action}();
+        garuda_test_assert(is_array($response), "API method {$action} must return response array in test_mode");
+        garuda_test_assert(
+            str_contains($response['headers']['Cache-Control'] ?? '', 'no-store')
+            && str_contains($response['headers']['Cache-Control'] ?? '', 'private'),
+            "Endpoint {$path} must set Cache-Control: private, no-store, max-age=0"
+        );
+
+        return $response;
+    };
+
+    // 1. HMAC rejection & replay protection
+    $missingAuth = $callApi('GET', '/integration_api/health', null, []);
+    garuda_test_assert($missingAuth['status'] === 401 && ($missingAuth['json']['code'] ?? '') === 'missing_hmac_headers', 'Missing HMAC headers must return 401');
+
+    $disallowedIp = $callApi('GET', '/integration_api/health', null, null, '10.20.30.40');
+    garuda_test_assert($disallowedIp['status'] === 403 && ($disallowedIp['json']['code'] ?? '') === 'ip_not_allowed', 'Disallowed IP must return 403');
+
+    $replayHeaders = $signer->signHeaders('GET', '/integration_api/health', '', $key);
+    $firstHealth = $callApi('GET', '/integration_api/health', null, $replayHeaders);
+    garuda_test_assert($firstHealth['status'] === 200 && ($firstHealth['json']['status'] ?? '') === 'ok', 'Valid health request must return 200');
+
+    $replayedHealth = $callApi('GET', '/integration_api/health', null, $replayHeaders);
+    garuda_test_assert($replayedHealth['status'] === 409 && ($replayedHealth['json']['code'] ?? '') === 'nonce_replayed', 'Replayed nonce must return 409');
+
+    // 2. Unsupported participant_type & event_source -> 422
+    $unsupportedParticipant = $callApi('POST', '/integration_api/sync_event', [
+        'event_source' => 'exam_schedule',
+        'workspace_event_id' => '99',
+        'audience_type' => 'internal_student',
+        'exam_type' => 'ASAS',
+        'academic_year' => '2026/2027',
+        'semester' => 'ganjil',
+        'event' => ['title' => 'Test'],
+        'teachers' => [],
+        'participants' => [
+            [
+                'participant_type' => 'ppdb_applicant',
+                'workspace_participant_id' => '999',
+                'participant_code' => 'EXT-PPDB-001',
+                'name' => 'Calon PPDB',
+                'group_label' => 'PPDB',
+                'grade' => 7,
+            ],
+        ],
+    ]);
+    garuda_test_assert(
+        $unsupportedParticipant['status'] === 422 && ($unsupportedParticipant['json']['code'] ?? '') === 'unsupported_participant_type',
+        'Unsupported participant_type must return 422'
+    );
+
+    $unsupportedSource = $callApi('POST', '/integration_api/sync_event', [
+        'event_source' => 'competition_event',
+        'workspace_event_id' => '99',
+        'audience_type' => 'internal_student',
+        'exam_type' => 'ASAS',
+        'academic_year' => '2026/2027',
+        'semester' => 'ganjil',
+        'event' => ['title' => 'Test'],
+        'teachers' => [],
+        'participants' => [],
+    ]);
+    garuda_test_assert(
+        $unsupportedSource['status'] === 422 && ($unsupportedSource['json']['code'] ?? '') === 'unsupported_event_source',
+        'Unsupported event_source must return 422'
+    );
+
+    // 3. Term mismatch -> 422 with garuda_active_term
+    $termMismatch = $callApi('POST', '/integration_api/sync_event', [
+        'event_source' => 'exam_schedule',
+        'workspace_event_id' => '42',
+        'audience_type' => 'internal_student',
+        'exam_type' => 'ASAS',
+        'academic_year' => '2025/2026',
+        'semester' => 'genap',
+        'event' => ['title' => 'ASAS Matematika'],
+        'teachers' => [],
+        'participants' => [],
+    ]);
+    garuda_test_assert(
+        $termMismatch['status'] === 422
+        && ($termMismatch['json']['code'] ?? '') === 'term_mismatch'
+        && ($termMismatch['json']['garuda_active_term']['tahun'] ?? '') === '2026/2027',
+        'Term mismatch must return 422 with garuda_active_term'
+    );
+
+    // 4. Initial sync_event -> creates bank, jadwal, sesi_siswa, nomor_peserta, string bank_kelas
+    $syncPayload = [
+        'event_source' => 'exam_schedule',
+        'workspace_event_id' => '42',
+        'audience_type' => 'internal_student',
+        'exam_type' => 'ASAS',
+        'academic_year' => '2026/2027',
+        'semester' => 'ganjil',
+        'event' => [
+            'title' => 'ASAS Ganjil - Matematika',
+            'subject_name' => 'Matematika',
+            'subject_code' => 'MTK',
+            'exam_date' => '2026-12-10',
+            'starts_at' => '07:30:00',
+            'ends_at' => '09:00:00',
+            'duration_minutes' => 90,
+            'require_token' => true,
+        ],
+        'teachers' => [
+            [
+                'workspace_user_id' => 15,
+                'nip_nik' => '198501012010011001',
+                'name' => 'Budi Guru, S.Pd',
+            ],
+            [
+                'workspace_user_id' => 16,
+                'nip_nik' => '198802022015012001',
+                'name' => 'Siti Guru, S.Pd',
+            ],
+        ],
+        'participants' => [
+            [
+                'participant_type' => 'student',
+                'workspace_participant_id' => '101',
+                'participant_code' => '0091234567',
+                'nis' => '24001',
+                'name' => 'Adiba Leading Zero',
+                'group_label' => '7 AGAMA',
+                'grade' => 7,
+            ],
+            [
+                'participant_type' => 'student',
+                'workspace_participant_id' => '102',
+                'participant_code' => '4399887766',
+                'nis' => '24002',
+                'name' => 'Zaki High Nisn',
+                'group_label' => '7 AGAMA',
+                'grade' => 7,
+            ],
+        ],
+    ];
+
+    $sync1 = $callApi('POST', '/integration_api/sync_event', $syncPayload);
+    garuda_test_assert($sync1['status'] === 200 && ($sync1['json']['status'] ?? '') === 'ok', 'First sync_event must succeed');
+    $idBank = (int) $sync1['json']['id_bank'];
+    $idJadwal = (int) $sync1['json']['id_jadwal'];
+    garuda_test_assert($idBank > 0 && $idJadwal > 0, 'sync_event must return id_bank and id_jadwal');
+    garuda_test_assert((int) $sync1['json']['synced_teachers'] === 2 && (int) $sync1['json']['synced_students'] === 2, 'Synced counts must match 2 teachers and 2 students');
+
+    $bankRow = $model->fetchOne('SELECT * FROM cbt_bank_soal WHERE id_bank = ?', [$idBank]);
+    garuda_test_assert($bankRow !== null && (int) $bankRow['status'] === 0, 'New bank shell must default to status=0');
+    $decodedBankKelas = unserialize((string) $bankRow['bank_kelas']);
+    garuda_test_assert(
+        is_array($decodedBankKelas) && isset($decodedBankKelas[0]['kelas_id']) && is_string($decodedBankKelas[0]['kelas_id']),
+        'bank_kelas must serialize kelas_id strictly as strings'
+    );
+
+    $siswa1 = $model->fetchOne('SELECT id_siswa FROM master_siswa WHERE nisn = ?', ['0091234567']);
+    $siswa2 = $model->fetchOne('SELECT id_siswa FROM master_siswa WHERE nisn = ?', ['4399887766']);
+    garuda_test_assert($siswa1 !== null && $siswa2 !== null, 'Both students must be created in master_siswa');
+
+    $sesiSiswa1 = $model->fetchOne('SELECT * FROM cbt_sesi_siswa WHERE siswa_id = ?', [(int) $siswa1['id_siswa']]);
+    $nomor1 = $model->fetchOne('SELECT * FROM cbt_nomor_peserta WHERE id_siswa = ? AND id_tp = 1 AND id_smt = 1', [(int) $siswa1['id_siswa']]);
+    garuda_test_assert($sesiSiswa1 !== null && $nomor1 !== null, 'cbt_sesi_siswa and cbt_nomor_peserta must be provisioned for synced students');
+
+    // Populate questions in cbt_soal and activate bank & schedule, then verify second sync_event NEVER overwrites them
+    $model->insertRow('cbt_soal', [
+        'bank_id' => $idBank,
+        'mapel_id' => (int) $bankRow['bank_mapel_id'],
+        'jenis' => 1,
+        'nomor_soal' => 1,
+        'soal' => '<p>Berapakah 2 + 2?</p>',
+        'jawaban' => 'A',
+        'tampilkan' => 1,
+        'deskripsi' => '',
+    ]);
+    $model->execute('UPDATE cbt_bank_soal SET jml_soal = 1, tampil_pg = 1, bobot_pg = 100, status = 1, status_soal = 1 WHERE id_bank = ?', [$idBank]);
+    $model->execute('UPDATE cbt_jadwal SET status = 1 WHERE id_jadwal = ?', [$idJadwal]);
+
+    // Record an attempt for student #2 before revoking student #2
+    $attempt2 = $model->getOrCreateActiveAttempt($idJadwal, (int) $siswa2['id_siswa']);
+    garuda_test_assert(! empty($attempt2['attempt_id']), 'Attempt for student 2 must exist before revocation');
+
+    // 5. Second sync_event: idempotent shell + revokes teacher #2 and student #2 while preserving cbt_soal & attempt history
+    $syncPayloadRevoke = $syncPayload;
+    $syncPayloadRevoke['teachers'] = [$syncPayload['teachers'][0]];
+    $syncPayloadRevoke['participants'] = [$syncPayload['participants'][0]];
+
+    $sync2 = $callApi('POST', '/integration_api/sync_event', $syncPayloadRevoke);
+    garuda_test_assert($sync2['status'] === 200, 'Second sync_event must succeed');
+    garuda_test_assert((int) $sync2['json']['id_bank'] === $idBank && (int) $sync2['json']['id_jadwal'] === $idJadwal, 'Repeated sync_event must reuse same id_bank and id_jadwal');
+    garuda_test_assert((int) $sync2['json']['revoked_teachers'] === 1 && (int) $sync2['json']['revoked_students'] === 1, 'Removed teacher and student must be counted as revoked');
+
+    $soalRow = $model->fetchOne('SELECT * FROM cbt_soal WHERE bank_id = ?', [$idBank]);
+    $bankAfter = $model->fetchOne('SELECT jml_soal, tampil_pg, bobot_pg, status FROM cbt_bank_soal WHERE id_bank = ?', [$idBank]);
+    garuda_test_assert($soalRow !== null && str_contains((string) $soalRow['soal'], '2 + 2'), 'Existing cbt_soal questions must NEVER be overwritten');
+    garuda_test_assert((int) $bankAfter['jml_soal'] === 1 && (int) $bankAfter['status'] === 1, 'Existing bank question counts and active status must NEVER be overwritten');
+
+    $revokedStudentUser = $model->fetchOne('SELECT active FROM users WHERE username = ?', ['4399887766']);
+    $revokedTeacherLink = $model->fetchOne('SELECT id_user, is_active FROM integration_teacher_links WHERE workspace_user_id = 16');
+    $revokedTeacherUser = $model->fetchOne('SELECT active FROM users WHERE id = ?', [(int) $revokedTeacherLink['id_user']]);
+    garuda_test_assert($revokedStudentUser !== null && (int) $revokedStudentUser['active'] === 0, 'Removed student users.active must be set to 0');
+    garuda_test_assert((int) $revokedTeacherLink['is_active'] === 0 && (int) $revokedTeacherUser['active'] === 0, 'Removed teacher users.active must be set to 0');
+
+    $preservedAttempt = $model->fetchOne('SELECT * FROM integration_cbt_attempts WHERE attempt_id = ?', [(string) $attempt2['attempt_id']]);
+    garuda_test_assert($preservedAttempt !== null, 'Revoked student attempt history must be preserved');
+
+    // 6. Health & retry_outbox endpoints
+    $attemptIdOutbox = $model->generateUuidV4();
+    $model->enqueueOutbox($attemptIdOutbox, 1, [
+        'attempt_id' => $attemptIdOutbox,
+        'event_source' => 'exam_schedule',
+        'workspace_event_id' => '42',
+        'participant_type' => 'student',
+        'workspace_participant_id' => '101',
+        'scores' => ['total' => 95.0],
+    ]);
+
+    $healthResp = $callApi('GET', '/integration_api/health');
+    garuda_test_assert(
+        $healthResp['status'] === 200
+        && ($healthResp['json']['php_version'] ?? '') === PHP_VERSION
+        && (int) ($healthResp['json']['outbox_pending'] ?? 0) === 1
+        && ($healthResp['json']['active_term']['tahun'] ?? '') === '2026/2027'
+        && ! empty($healthResp['json']['server_time_utc']),
+        'Health endpoint must report php_version, active_term, outbox counts, and server_time_utc'
+    );
+
+    // Simulate failed delivery first, then forced retry success
+    $outboxShouldSucceed = false;
+    $retryFail = $callApi('POST', '/integration_api/retry_outbox', ['force' => true, 'attempt_id' => $attemptIdOutbox]);
+    garuda_test_assert(
+        $retryFail['status'] === 200 && (int) $retryFail['json']['processed'] === 1 && (int) $retryFail['json']['failed'] === 1,
+        'retry_outbox must record failed attempt when upstream fails'
+    );
+
+    $outboxShouldSucceed = true;
+    $retryOk = $callApi('POST', '/integration_api/retry_outbox', ['force' => true, 'attempt_id' => $attemptIdOutbox]);
+    garuda_test_assert(
+        $retryOk['status'] === 200 && (int) $retryOk['json']['processed'] === 1 && (int) $retryOk['json']['sent'] === 1,
+        'retry_outbox with force=true must deliver failed outbox row when upstream recovers'
+    );
+    garuda_test_assert(count($outboxTransportCalls) === 2, 'retry_outbox must invoke Integration_client::sendResult');
+
+    echo "[PASS] IntegrationSyncEventTest\n";
+})();

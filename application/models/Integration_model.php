@@ -1,0 +1,2138 @@
+<?php
+
+defined('BASEPATH') || define('INTEGRATION_MODEL_STANDALONE', true);
+
+if (! class_exists('CI_Model', false)) {
+    class CI_Model
+    {
+    }
+}
+
+class IntegrationValidationException extends RuntimeException
+{
+    private string $errorCode;
+    private int $httpStatus;
+    /** @var array<string, mixed> */
+    private array $context;
+
+    /**
+     * @param array<string, mixed> $context
+     */
+    public function __construct(string $errorCode, string $message, int $httpStatus = 422, array $context = [])
+    {
+        parent::__construct($message, $httpStatus);
+        $this->errorCode = $errorCode;
+        $this->httpStatus = $httpStatus;
+        $this->context = $context;
+    }
+
+    public function getErrorCode(): string
+    {
+        return $this->errorCode;
+    }
+
+    public function getHttpStatus(): int
+    {
+        return $this->httpStatus;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function getContext(): array
+    {
+        return $this->context;
+    }
+}
+
+class Integration_model extends CI_Model
+{
+    private ?PDO $pdo = null;
+    private ?mysqli $mysqli = null;
+    private string $driver = 'mysql';
+    private int $txDepth = 0;
+
+    public function __construct($connection = null)
+    {
+        if ($connection !== null) {
+            $this->setConnection($connection);
+        }
+    }
+
+    public function setConnection($connection): self
+    {
+        if ($connection instanceof PDO) {
+            $this->pdo = $connection;
+            $this->mysqli = null;
+            $this->driver = strtolower((string) $connection->getAttribute(PDO::ATTR_DRIVER_NAME));
+        } elseif ($connection instanceof mysqli) {
+            $this->mysqli = $connection;
+            $this->pdo = null;
+            $this->driver = 'mysql';
+        }
+
+        return $this;
+    }
+
+    public function getDriver(): string
+    {
+        return $this->driver;
+    }
+
+    public function nowString(): string
+    {
+        $tz = new DateTimeZone('Asia/Jakarta');
+
+        return (new DateTimeImmutable('now', $tz))->format('Y-m-d H:i:s');
+    }
+
+    public function utcNowString(?int $offsetSeconds = 0): string
+    {
+        $ts = time() + ($offsetSeconds ?? 0);
+
+        return gmdate('Y-m-d H:i:s', $ts);
+    }
+
+    public function generateUuidV4(): string
+    {
+        $data = random_bytes(16);
+        $data[6] = chr((ord($data[6]) & 0x0f) | 0x40);
+        $data[8] = chr((ord($data[8]) & 0x3f) | 0x80);
+
+        return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($data), 4));
+    }
+
+    private function getCiDb(): ?object
+    {
+        if ($this->pdo !== null || $this->mysqli !== null) {
+            return null;
+        }
+
+        if (property_exists($this, 'db') && is_object($this->db)) {
+            return $this->db;
+        }
+
+        if (method_exists($this, '__get')) {
+            try {
+                $db = $this->__get('db');
+                if (is_object($db)) {
+                    return $db;
+                }
+            } catch (Throwable) {
+                // Fall through when $this->db is not backed by an active CI instance
+            }
+        }
+
+        if (function_exists('get_instance')) {
+            $ci = @get_instance();
+            if (is_object($ci) && isset($ci->db) && is_object($ci->db)) {
+                return $ci->db;
+            }
+        }
+
+        return null;
+    }
+
+    public function beginTransaction(): void
+    {
+        if ($this->txDepth > 0) {
+            $this->txDepth++;
+
+            return;
+        }
+
+        if ($this->pdo !== null) {
+            $this->pdo->beginTransaction();
+        } elseif ($this->mysqli !== null) {
+            $this->mysqli->begin_transaction();
+        } elseif (($ciDb = $this->getCiDb()) !== null) {
+            $ciDb->trans_begin();
+        }
+
+        $this->txDepth = 1;
+    }
+
+    public function commit(): void
+    {
+        if ($this->txDepth <= 0) {
+            return;
+        }
+
+        $this->txDepth--;
+        if ($this->txDepth > 0) {
+            return;
+        }
+
+        if ($this->pdo !== null) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->commit();
+            }
+        } elseif ($this->mysqli !== null) {
+            $this->mysqli->commit();
+        } elseif (($ciDb = $this->getCiDb()) !== null) {
+            $ciDb->trans_commit();
+        }
+    }
+
+    public function rollback(): void
+    {
+        if ($this->txDepth <= 0) {
+            return;
+        }
+
+        $this->txDepth = 0;
+
+        if ($this->pdo !== null) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+        } elseif ($this->mysqli !== null) {
+            $this->mysqli->rollback();
+        } elseif (($ciDb = $this->getCiDb()) !== null) {
+            $ciDb->trans_rollback();
+        }
+    }
+
+    /**
+     * @template T
+     * @param callable():T $callback
+     * @return T
+     */
+    public function transaction(callable $callback)
+    {
+        $this->beginTransaction();
+        try {
+            $result = $callback();
+            $this->commit();
+
+            return $result;
+        } catch (Throwable $e) {
+            $this->rollback();
+            throw $e;
+        }
+    }
+
+    /**
+     * @param array<int, mixed> $params
+     * @return array<string, mixed>|null
+     */
+    public function fetchOne(string $sql, array $params = []): ?array
+    {
+        $rows = $this->fetchAll($sql, $params);
+
+        return $rows[0] ?? null;
+    }
+
+    /**
+     * @param array<int, mixed> $params
+     * @return array<int, array<string, mixed>>
+     */
+    public function fetchAll(string $sql, array $params = []): array
+    {
+        if ($this->pdo !== null) {
+            $stmt = $this->pdo->prepare($sql);
+            $stmt->execute($params);
+            $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+            return is_array($rows) ? $rows : [];
+        }
+
+        if ($this->mysqli !== null) {
+            $stmt = $this->prepareMysqli($sql, $params);
+            $stmt->execute();
+            $result = $stmt->get_result();
+            $rows = $result ? $result->fetch_all(MYSQLI_ASSOC) : [];
+            $stmt->close();
+
+            return is_array($rows) ? $rows : [];
+        }
+
+        $ciDb = $this->getCiDb();
+        if ($ciDb === null) {
+            throw new RuntimeException('Database connection is not initialized.');
+        }
+
+        $query = $ciDb->query($sql, $params);
+
+        return $query ? $query->result_array() : [];
+    }
+
+    /**
+     * @param array<int, mixed> $params
+     */
+    public function execute(string $sql, array $params = []): int
+    {
+        if ($this->pdo !== null) {
+            $stmt = $this->pdo->prepare($sql);
+            $stmt->execute($params);
+
+            return $stmt->rowCount();
+        }
+
+        if ($this->mysqli !== null) {
+            $stmt = $this->prepareMysqli($sql, $params);
+            $stmt->execute();
+            $affected = $stmt->affected_rows;
+            $stmt->close();
+
+            return max(0, (int) $affected);
+        }
+
+        $ciDb = $this->getCiDb();
+        if ($ciDb === null) {
+            throw new RuntimeException('Database connection is not initialized.');
+        }
+
+        $ciDb->query($sql, $params);
+
+        return (int) $ciDb->affected_rows();
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     */
+    public function insertRow(string $table, array $data): int
+    {
+        $columns = array_keys($data);
+        $placeholders = implode(', ', array_fill(0, count($columns), '?'));
+        $colSql = implode(', ', array_map(static fn (string $c): string => "`{$c}`", $columns));
+        $sql = "INSERT INTO `{$table}` ({$colSql}) VALUES ({$placeholders})";
+        $values = array_values($data);
+
+        if ($this->pdo !== null) {
+            $stmt = $this->pdo->prepare($sql);
+            $stmt->execute($values);
+
+            return (int) $this->pdo->lastInsertId();
+        }
+
+        if ($this->mysqli !== null) {
+            $stmt = $this->prepareMysqli($sql, $values);
+            $stmt->execute();
+            $insertId = (int) $this->mysqli->insert_id;
+            $stmt->close();
+
+            return $insertId;
+        }
+
+        $ciDb = $this->getCiDb();
+        if ($ciDb === null) {
+            throw new RuntimeException('Database connection is not initialized.');
+        }
+
+        $ciDb->query($sql, $values);
+
+        return (int) $ciDb->insert_id();
+    }
+
+    /**
+     * @param array<int, mixed> $params
+     */
+    private function prepareMysqli(string $sql, array $params): mysqli_stmt
+    {
+        if ($this->mysqli === null) {
+            throw new RuntimeException('mysqli connection not initialized.');
+        }
+
+        $stmt = $this->mysqli->prepare($sql);
+        if ($stmt === false) {
+            throw new RuntimeException('MySQLi prepare failed: ' . $this->mysqli->error);
+        }
+
+        if ($params !== []) {
+            $types = '';
+            $bound = [];
+            foreach ($params as $value) {
+                if (is_int($value) || is_bool($value)) {
+                    $types .= 'i';
+                    $bound[] = (int) $value;
+                } elseif (is_float($value)) {
+                    $types .= 'd';
+                    $bound[] = $value;
+                } else {
+                    $types .= 's';
+                    $bound[] = $value === null ? null : (string) $value;
+                }
+            }
+            $stmt->bind_param($types, ...$bound);
+        }
+
+        return $stmt;
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    public function getActiveTerm(): ?array
+    {
+        $tp = $this->fetchOne('SELECT id_tp, tahun, active FROM master_tp WHERE active = 1 ORDER BY id_tp DESC LIMIT 1');
+        $smt = $this->fetchOne('SELECT id_smt, smt, nama_smt, active FROM master_smt WHERE active = 1 ORDER BY id_smt DESC LIMIT 1');
+
+        if ($tp === null || $smt === null) {
+            return null;
+        }
+
+        return [
+            'id_tp' => (int) $tp['id_tp'],
+            'tahun' => (string) $tp['tahun'],
+            'id_smt' => (int) $smt['id_smt'],
+            'smt' => (string) $smt['smt'],
+            'nama_smt' => (string) ($smt['nama_smt'] ?? $smt['smt']),
+        ];
+    }
+
+    /**
+     * @return array{valid:bool, active_term:?array<string,mixed>, message:?string}
+     */
+    public function validateActiveTerm(string $academicYear, string $semester): array
+    {
+        $active = $this->getActiveTerm();
+        if ($active === null) {
+            return [
+                'valid' => false,
+                'active_term' => null,
+                'message' => 'Tahun pelajaran / semester aktif belum dikonfigurasi di GarudaCBT.',
+            ];
+        }
+
+        $normYearExpected = trim($academicYear);
+        $normYearActual = trim((string) $active['tahun']);
+        $normSmtExpected = $this->normalizeSemester($semester);
+        $normSmtActual = $this->normalizeSemester((string) $active['smt']);
+
+        if ($normYearExpected !== $normYearActual || $normSmtExpected !== $normSmtActual) {
+            return [
+                'valid' => false,
+                'active_term' => $active,
+                'message' => sprintf(
+                    'Tahun/semester aktif GarudaCBT (%s %s) tidak sesuai dengan event Workspace (%s %s).',
+                    $normYearActual,
+                    (string) $active['smt'],
+                    $normYearExpected,
+                    $semester
+                ),
+            ];
+        }
+
+        return [
+            'valid' => true,
+            'active_term' => $active,
+            'message' => null,
+        ];
+    }
+
+    private function normalizeSemester(string $value): string
+    {
+        $v = strtolower(trim($value));
+        if (in_array($v, ['1', 'i', 'ganjil', 'i (satu)'], true)) {
+            return 'ganjil';
+        }
+        if (in_array($v, ['2', 'ii', 'genap', 'ii (dua)'], true)) {
+            return 'genap';
+        }
+
+        return $v;
+    }
+
+    public function resolveOrCreateJenis(string $examType): int
+    {
+        $code = strtoupper(trim($examType));
+        if ($code === '') {
+            $code = 'ASAS';
+        }
+
+        $row = $this->fetchOne('SELECT id_jenis FROM cbt_jenis WHERE UPPER(kode_jenis) = ? LIMIT 1', [$code]);
+        if ($row !== null) {
+            return (int) $row['id_jenis'];
+        }
+
+        if ($code === 'TRYOUT') {
+            $toRow = $this->fetchOne("SELECT id_jenis FROM cbt_jenis WHERE UPPER(kode_jenis) = 'TO' LIMIT 1");
+            if ($toRow !== null) {
+                return (int) $toRow['id_jenis'];
+            }
+        }
+
+        $labels = [
+            'ASAS' => 'Asesmen Sumatif Akhir Semester',
+            'ASAT' => 'Asesmen Sumatif Akhir Tahun',
+            'AM' => 'Asesmen Madrasah',
+            'TRYOUT' => 'Try Out',
+            'UTS' => 'Ujian Tengah Semester',
+            'UAS' => 'Ujian Akhir Semester',
+        ];
+
+        $namaJenis = $labels[$code] ?? $code;
+
+        return $this->insertRow('cbt_jenis', [
+            'nama_jenis' => substr($namaJenis, 0, 50),
+            'kode_jenis' => substr($code, 0, 10),
+        ]);
+    }
+
+    public function resolveOrCreateMapel(string $subjectName, ?string $subjectCode = null): int
+    {
+        $cleanName = trim($subjectName);
+        if ($cleanName === '') {
+            $cleanName = 'Mata Pelajaran';
+        }
+        $cleanCode = $subjectCode !== null ? trim($subjectCode) : '';
+
+        $row = $this->fetchOne(
+            'SELECT id_mapel FROM master_mapel WHERE LOWER(nama_mapel) = ? LIMIT 1',
+            [strtolower($cleanName)]
+        );
+        if ($row !== null) {
+            return (int) $row['id_mapel'];
+        }
+
+        if ($cleanCode !== '') {
+            $byCode = $this->fetchOne(
+                'SELECT id_mapel FROM master_mapel WHERE LOWER(kode) = ? LIMIT 1',
+                [strtolower($cleanCode)]
+            );
+            if ($byCode !== null) {
+                return (int) $byCode['id_mapel'];
+            }
+        }
+
+        $maxOrderRow = $this->fetchOne('SELECT COALESCE(MAX(urutan), 0) AS max_urutan FROM master_mapel');
+        $nextOrder = ((int) ($maxOrderRow['max_urutan'] ?? 0)) + 1;
+        $fallbackCode = $cleanCode !== '' ? $cleanCode : strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $cleanName) ?: 'MP', 0, 10));
+
+        return $this->insertRow('master_mapel', [
+            'nama_mapel' => substr($cleanName, 0, 50),
+            'kode' => substr($fallbackCode, 0, 20),
+            'kelompok' => 'A',
+            'bobot_p' => 0,
+            'bobot_k' => 0,
+            'jenjang' => 0,
+            'urutan' => $nextOrder,
+            'status' => 1,
+            'deletable' => 1,
+            'urutan_tampil' => $nextOrder,
+        ]);
+    }
+
+    public function resolveLevelId(int $grade): int
+    {
+        $levelStr = (string) max(1, $grade);
+        $row = $this->fetchOne('SELECT id_level FROM level_kelas WHERE level = ? LIMIT 1', [$levelStr]);
+        if ($row !== null) {
+            return (int) $row['id_level'];
+        }
+
+        return $this->insertRow('level_kelas', [
+            'level' => substr($levelStr, 0, 2),
+        ]);
+    }
+
+    public function resolveOrCreateKelas(int $idTp, int $idSmt, string $groupLabel, int $grade): int
+    {
+        $cleanName = substr(trim($groupLabel) !== '' ? trim($groupLabel) : 'UMUM', 0, 30);
+        $cleanCode = substr(preg_replace('/\s+/', '-', strtoupper($cleanName)) ?: $cleanName, 0, 20);
+
+        $row = $this->fetchOne(
+            'SELECT id_kelas FROM master_kelas WHERE id_tp = ? AND id_smt = ? AND LOWER(nama_kelas) = ? LIMIT 1',
+            [$idTp, $idSmt, strtolower($cleanName)]
+        );
+        if ($row !== null) {
+            return (int) $row['id_kelas'];
+        }
+
+        $levelId = $this->resolveLevelId($grade);
+
+        return $this->insertRow('master_kelas', [
+            'id_tp' => $idTp,
+            'id_smt' => $idSmt,
+            'nama_kelas' => $cleanName,
+            'kode_kelas' => $cleanCode,
+            'jurusan_id' => 0,
+            'level_id' => $levelId,
+            'set_siswa' => '0',
+        ]);
+    }
+
+    private function resolveGroupId(string $groupName, string $description): int
+    {
+        $row = $this->fetchOne('SELECT id FROM groups WHERE name = ? LIMIT 1', [$groupName]);
+        if ($row !== null) {
+            return (int) $row['id'];
+        }
+
+        return $this->insertRow('groups', [
+            'name' => $groupName,
+            'description' => $description,
+        ]);
+    }
+
+    private function ensureUserGroup(int $userId, int $groupId): void
+    {
+        $exists = $this->fetchOne(
+            'SELECT id FROM users_groups WHERE user_id = ? AND group_id = ? LIMIT 1',
+            [$userId, $groupId]
+        );
+        if ($exists === null) {
+            $this->insertRow('users_groups', [
+                'user_id' => $userId,
+                'group_id' => $groupId,
+            ]);
+        }
+    }
+
+    private function makeUnusablePasswordHash(): string
+    {
+        return password_hash(bin2hex(random_bytes(32)), PASSWORD_BCRYPT);
+    }
+
+    /**
+     * @param array<string, mixed> $teacherData
+     * @return array{id_guru:int, id_user:int}
+     */
+    public function upsertTeacher(array $teacherData): array
+    {
+        $workspaceUserId = (int) ($teacherData['workspace_user_id'] ?? 0);
+        $nipNik = trim((string) ($teacherData['nip_nik'] ?? ''));
+        $name = substr(trim((string) ($teacherData['name'] ?? 'Guru')), 0, 50);
+
+        if ($workspaceUserId <= 0 || $nipNik === '') {
+            throw new IntegrationValidationException('invalid_teacher', 'Teacher workspace_user_id and nip_nik are required.');
+        }
+
+        $now = $this->nowString();
+        $username = substr('guru_' . preg_replace('/[^A-Za-z0-9_.-]/', '', $nipNik), 0, 50);
+        $guruGroupId = $this->resolveGroupId('guru', 'Pembuat Soal dan ujian');
+
+        $link = $this->fetchOne(
+            'SELECT * FROM integration_teacher_links WHERE workspace_user_id = ? LIMIT 1',
+            [$workspaceUserId]
+        );
+
+        $idGuru = null;
+        $idUser = null;
+
+        if ($link !== null) {
+            $idGuru = (int) $link['id_guru'];
+            $idUser = (int) $link['id_user'];
+        } else {
+            $existingGuru = $this->fetchOne(
+                'SELECT id_guru, id_user FROM master_guru WHERE nip = ? LIMIT 1',
+                [substr($nipNik, 0, 30)]
+            );
+            if ($existingGuru !== null) {
+                $idGuru = (int) $existingGuru['id_guru'];
+                $idUser = $existingGuru['id_user'] !== null ? (int) $existingGuru['id_user'] : null;
+            }
+        }
+
+        if ($idUser !== null && $idUser > 0) {
+            $userRow = $this->fetchOne('SELECT id FROM users WHERE id = ? LIMIT 1', [$idUser]);
+            if ($userRow === null) {
+                $idUser = null;
+            }
+        }
+
+        if ($idUser === null) {
+            $existingUser = $this->fetchOne('SELECT id FROM users WHERE username = ? LIMIT 1', [$username]);
+            if ($existingUser !== null) {
+                $idUser = (int) $existingUser['id'];
+            } else {
+                $idUser = $this->insertRow('users', [
+                    'ip_address' => '127.0.0.1',
+                    'username' => $username,
+                    'password' => $this->makeUnusablePasswordHash(),
+                    'email' => substr($username . '@cbt.local', 0, 254),
+                    'created_on' => time(),
+                    'active' => 1,
+                    'first_name' => substr($name, 0, 50),
+                    'last_name' => '',
+                ]);
+            }
+        }
+
+        $this->execute('UPDATE users SET active = 1, first_name = ? WHERE id = ?', [substr($name, 0, 50), $idUser]);
+        $this->ensureUserGroup($idUser, $guruGroupId);
+
+        if ($idGuru !== null && $idGuru > 0) {
+            $this->execute(
+                'UPDATE master_guru SET id_user = ?, nip = ?, nama_guru = ?, username = ? WHERE id_guru = ?',
+                [$idUser, substr($nipNik, 0, 30), $name, $username, $idGuru]
+            );
+        } else {
+            $idGuru = $this->insertRow('master_guru', [
+                'id_user' => $idUser,
+                'nip' => substr($nipNik, 0, 30),
+                'nama_guru' => $name,
+                'username' => $username,
+                'password' => $this->makeUnusablePasswordHash(),
+            ]);
+        }
+
+        if ($link !== null) {
+            $this->execute(
+                'UPDATE integration_teacher_links SET id_guru = ?, id_user = ?, nip_nik = ?, is_active = 1, updated_at = ? WHERE id = ?',
+                [$idGuru, $idUser, substr($nipNik, 0, 50), $now, (int) $link['id']]
+            );
+        } else {
+            $this->insertRow('integration_teacher_links', [
+                'workspace_user_id' => $workspaceUserId,
+                'id_guru' => $idGuru,
+                'id_user' => $idUser,
+                'nip_nik' => substr($nipNik, 0, 50),
+                'is_active' => 1,
+                'linked_at' => $now,
+                'updated_at' => $now,
+            ]);
+        }
+
+        return ['id_guru' => $idGuru, 'id_user' => $idUser];
+    }
+
+    /**
+     * @param array<string, mixed> $studentData
+     * @return array{id_siswa:int, id_user:int}
+     */
+    public function upsertStudent(array $studentData, int $idTp, int $idSmt, int $idKelas): array
+    {
+        $participantType = trim((string) ($studentData['participant_type'] ?? ''));
+        $workspaceParticipantId = trim((string) ($studentData['workspace_participant_id'] ?? ''));
+        $participantCode = trim((string) ($studentData['participant_code'] ?? ''));
+        $nis = substr(trim((string) ($studentData['nis'] ?? $participantCode)), 0, 20);
+        $name = substr(trim((string) ($studentData['name'] ?? 'Peserta')), 0, 50);
+        $grade = max(1, (int) ($studentData['grade'] ?? 7));
+
+        if ($participantType !== 'student') {
+            throw new IntegrationValidationException(
+                'unsupported_participant_type',
+                "Participant type '{$participantType}' is not enabled in Stage 1."
+            );
+        }
+
+        if ($workspaceParticipantId === '' || preg_match('/^\d{10}$/', $participantCode) !== 1) {
+            throw new IntegrationValidationException(
+                'invalid_nisn',
+                "Participant '{$workspaceParticipantId}' must provide a valid 10-digit NISN."
+            );
+        }
+
+        $now = $this->nowString();
+        $siswaGroupId = $this->resolveGroupId('siswa', 'Peserta Ujian');
+
+        $link = $this->fetchOne(
+            'SELECT * FROM integration_student_links WHERE participant_type = ? AND workspace_participant_id = ? LIMIT 1',
+            [$participantType, $workspaceParticipantId]
+        );
+
+        $idSiswa = null;
+        if ($link !== null) {
+            $idSiswa = (int) $link['id_siswa'];
+        } else {
+            $existingByNisn = $this->fetchOne(
+                'SELECT id_siswa FROM master_siswa WHERE nisn = ? LIMIT 1',
+                [$participantCode]
+            );
+            if ($existingByNisn !== null) {
+                $candidateSiswaId = (int) $existingByNisn['id_siswa'];
+                $otherLink = $this->fetchOne(
+                    'SELECT * FROM integration_student_links WHERE id_siswa = ? LIMIT 1',
+                    [$candidateSiswaId]
+                );
+                if ($otherLink !== null && ((string) $otherLink['workspace_participant_id'] !== $workspaceParticipantId || (string) $otherLink['participant_type'] !== $participantType)) {
+                    throw new IntegrationValidationException(
+                        'nisn_conflict',
+                        "NISN {$participantCode} is already linked to another workspace participant."
+                    );
+                }
+                $idSiswa = $candidateSiswaId;
+            }
+        }
+
+        // Also check if another master_siswa row already uses this NISN when updating an existing linked student
+        if ($idSiswa !== null) {
+            $collision = $this->fetchOne(
+                'SELECT id_siswa FROM master_siswa WHERE nisn = ? AND id_siswa <> ? LIMIT 1',
+                [$participantCode, $idSiswa]
+            );
+            if ($collision !== null) {
+                throw new IntegrationValidationException(
+                    'nisn_conflict',
+                    "NISN {$participantCode} belongs to a different master_siswa record."
+                );
+            }
+        }
+
+        $userRow = $this->fetchOne('SELECT id FROM users WHERE username = ? LIMIT 1', [$participantCode]);
+        if ($userRow === null && $link !== null) {
+            $oldCode = (string) $link['participant_code'];
+            if ($oldCode !== '' && $oldCode !== $participantCode) {
+                $userRow = $this->fetchOne('SELECT id FROM users WHERE username = ? LIMIT 1', [$oldCode]);
+            }
+        }
+
+        $unusableHash = $this->makeUnusablePasswordHash();
+        if ($userRow !== null) {
+            $idUser = (int) $userRow['id'];
+            $this->execute(
+                'UPDATE users SET username = ?, active = 1, first_name = ? WHERE id = ?',
+                [$participantCode, $name, $idUser]
+            );
+        } else {
+            $idUser = $this->insertRow('users', [
+                'ip_address' => '127.0.0.1',
+                'username' => $participantCode,
+                'password' => $unusableHash,
+                'email' => substr($participantCode . '@siswa.cbt.local', 0, 254),
+                'created_on' => time(),
+                'active' => 1,
+                'first_name' => $name,
+                'last_name' => '',
+            ]);
+        }
+
+        $this->ensureUserGroup($idUser, $siswaGroupId);
+
+        if ($idSiswa !== null && $idSiswa > 0) {
+            $this->execute(
+                'UPDATE master_siswa SET nisn = ?, nis = ?, nama = ?, username = ?, kelas_awal = ? WHERE id_siswa = ?',
+                [$participantCode, $nis, $name, $participantCode, $grade, $idSiswa]
+            );
+        } else {
+            $idSiswa = $this->insertRow('master_siswa', [
+                'nisn' => $participantCode,
+                'nis' => $nis !== '' ? $nis : $participantCode,
+                'nama' => $name,
+                'username' => $participantCode,
+                'password' => $unusableHash,
+                'kelas_awal' => $grade,
+                'nik' => '',
+                'warga_negara' => 'Indonesia',
+                'uid' => $this->generateUuidV4(),
+            ]);
+        }
+
+        // kelas_siswa for active term
+        $kelasSiswa = $this->fetchOne(
+            'SELECT id_kelas_siswa FROM kelas_siswa WHERE id_tp = ? AND id_smt = ? AND id_siswa = ? LIMIT 1',
+            [$idTp, $idSmt, $idSiswa]
+        );
+        if ($kelasSiswa !== null) {
+            $this->execute(
+                'UPDATE kelas_siswa SET id_kelas = ? WHERE id_kelas_siswa = ?',
+                [$idKelas, (int) $kelasSiswa['id_kelas_siswa']]
+            );
+        } else {
+            $this->insertRow('kelas_siswa', [
+                'id_tp' => $idTp,
+                'id_smt' => $idSmt,
+                'id_siswa' => $idSiswa,
+                'id_kelas' => $idKelas,
+            ]);
+        }
+
+        // cbt_sesi_siswa & cbt_nomor_peserta provisioning so GarudaCBT student CBT pages list the exam
+        $this->ensureCbtSesiSiswa($idSiswa, $idKelas, $idTp, $idSmt);
+        $this->ensureCbtNomorPeserta($idSiswa, $idTp, $idSmt, $grade);
+
+        if ($link !== null) {
+            $this->execute(
+                'UPDATE integration_student_links SET id_siswa = ?, participant_code = ?, is_active = 1, updated_at = ? WHERE id = ?',
+                [$idSiswa, $participantCode, $now, (int) $link['id']]
+            );
+        } else {
+            $this->insertRow('integration_student_links', [
+                'participant_type' => $participantType,
+                'workspace_participant_id' => $workspaceParticipantId,
+                'id_siswa' => $idSiswa,
+                'participant_code' => $participantCode,
+                'is_temporary' => 0,
+                'expires_at' => null,
+                'is_active' => 1,
+                'linked_at' => $now,
+                'updated_at' => $now,
+            ]);
+        }
+
+        return ['id_siswa' => $idSiswa, 'id_user' => $idUser];
+    }
+
+    private function ensureCbtSesiSiswa(int $idSiswa, int $idKelas, int $idTp, int $idSmt): void
+    {
+        $existing = $this->fetchOne('SELECT siswa_id FROM cbt_sesi_siswa WHERE siswa_id = ? LIMIT 1', [$idSiswa]);
+        if ($existing !== null) {
+            $this->execute(
+                'UPDATE cbt_sesi_siswa SET kelas_id = ?, tp_id = ?, smt_id = ? WHERE siswa_id = ?',
+                [$idKelas, $idTp, $idSmt, $idSiswa]
+            );
+
+            return;
+        }
+
+        $ruang = $this->fetchOne('SELECT id_ruang FROM cbt_ruang ORDER BY id_ruang ASC LIMIT 1');
+        $idRuang = $ruang !== null ? (int) $ruang['id_ruang'] : $this->insertRow('cbt_ruang', [
+            'nama_ruang' => 'Ruang 1',
+            'kode_ruang' => 'R1',
+        ]);
+
+        $sesi = $this->fetchOne('SELECT id_sesi FROM cbt_sesi WHERE aktif = 1 ORDER BY id_sesi ASC LIMIT 1');
+        if ($sesi === null) {
+            $sesi = $this->fetchOne('SELECT id_sesi FROM cbt_sesi ORDER BY id_sesi ASC LIMIT 1');
+        }
+        $idSesi = $sesi !== null ? (int) $sesi['id_sesi'] : $this->insertRow('cbt_sesi', [
+            'nama_sesi' => 'Sesi 1',
+            'kode_sesi' => 'S1',
+            'waktu_mulai' => '07:00:00',
+            'waktu_akhir' => '17:00:00',
+            'aktif' => 1,
+        ]);
+
+        $this->insertRow('cbt_sesi_siswa', [
+            'siswa_id' => $idSiswa,
+            'kelas_id' => $idKelas,
+            'ruang_id' => $idRuang,
+            'sesi_id' => $idSesi,
+            'tp_id' => $idTp,
+            'smt_id' => $idSmt,
+        ]);
+    }
+
+    private function ensureCbtNomorPeserta(int $idSiswa, int $idTp, int $idSmt, int $grade): void
+    {
+        $existing = $this->fetchOne(
+            'SELECT id_nomor FROM cbt_nomor_peserta WHERE id_siswa = ? AND id_tp = ? AND id_smt = ? LIMIT 1',
+            [$idSiswa, $idTp, $idSmt]
+        );
+        if ($existing !== null) {
+            return;
+        }
+
+        $nomor = sprintf('WS-%02d-%05d', $grade, $idSiswa);
+        $this->insertRow('cbt_nomor_peserta', [
+            'id_siswa' => $idSiswa,
+            'id_tp' => $idTp,
+            'id_smt' => $idSmt,
+            'nomor_peserta' => substr($nomor, 0, 20),
+        ]);
+    }
+
+    /**
+     * Idempotently synchronize a Workspace exam event, roster, teachers, and draft CBT shell.
+     *
+     * @param array<string, mixed> $payload
+     * @return array<string, mixed>
+     */
+    public function syncEvent(array $payload): array
+    {
+        $eventSource = trim((string) ($payload['event_source'] ?? ''));
+        $workspaceEventId = trim((string) ($payload['workspace_event_id'] ?? ''));
+        $audienceType = trim((string) ($payload['audience_type'] ?? ''));
+        $examType = strtoupper(trim((string) ($payload['exam_type'] ?? '')));
+        $academicYear = trim((string) ($payload['academic_year'] ?? ''));
+        $semester = trim((string) ($payload['semester'] ?? ''));
+
+        if ($eventSource !== 'exam_schedule') {
+            throw new IntegrationValidationException(
+                'unsupported_event_source',
+                "Event source '{$eventSource}' is not enabled in Stage 1."
+            );
+        }
+        if ($audienceType !== 'internal_student') {
+            throw new IntegrationValidationException(
+                'unsupported_audience_type',
+                "Audience type '{$audienceType}' is not enabled in Stage 1."
+            );
+        }
+        if ($workspaceEventId === '') {
+            throw new IntegrationValidationException('invalid_event', 'workspace_event_id is required.');
+        }
+
+        $termCheck = $this->validateActiveTerm($academicYear, $semester);
+        if (! $termCheck['valid']) {
+            throw new IntegrationValidationException(
+                'term_mismatch',
+                (string) $termCheck['message'],
+                422,
+                ['garuda_active_term' => $termCheck['active_term']]
+            );
+        }
+
+        /** @var array<string, mixed> $activeTerm */
+        $activeTerm = $termCheck['active_term'];
+        $idTp = (int) $activeTerm['id_tp'];
+        $idSmt = (int) $activeTerm['id_smt'];
+
+        $eventMeta = is_array($payload['event'] ?? null) ? $payload['event'] : [];
+        $teachersInput = is_array($payload['teachers'] ?? null) ? $payload['teachers'] : [];
+        $participantsInput = is_array($payload['participants'] ?? null) ? $payload['participants'] : [];
+
+        return $this->transaction(function () use (
+            $eventSource,
+            $workspaceEventId,
+            $audienceType,
+            $examType,
+            $activeTerm,
+            $idTp,
+            $idSmt,
+            $eventMeta,
+            $teachersInput,
+            $participantsInput
+        ): array {
+            $idJenis = $this->resolveOrCreateJenis($examType);
+            $idMapel = $this->resolveOrCreateMapel(
+                (string) ($eventMeta['subject_name'] ?? ($eventMeta['title'] ?? 'Mata Pelajaran')),
+                isset($eventMeta['subject_code']) ? (string) $eventMeta['subject_code'] : null
+            );
+
+            $teacherIds = [];
+            foreach ($teachersInput as $teacherItem) {
+                if (! is_array($teacherItem)) {
+                    continue;
+                }
+                $res = $this->upsertTeacher($teacherItem);
+                $teacherIds[] = $res['id_guru'];
+            }
+            $teacherIds = array_values(array_unique($teacherIds));
+
+            $studentIds = [];
+            $kelasIds = [];
+            $grades = [];
+
+            foreach ($participantsInput as $participantItem) {
+                if (! is_array($participantItem)) {
+                    continue;
+                }
+                $grade = max(1, (int) ($participantItem['grade'] ?? 7));
+                $groupLabel = (string) ($participantItem['group_label'] ?? 'UMUM');
+                $idKelas = $this->resolveOrCreateKelas($idTp, $idSmt, $groupLabel, $grade);
+                $kelasIds[] = $idKelas;
+                $grades[] = $grade;
+
+                $studentRes = $this->upsertStudent($participantItem, $idTp, $idSmt, $idKelas);
+                $studentIds[] = $studentRes['id_siswa'];
+            }
+
+            $studentIds = array_values(array_unique($studentIds));
+            $kelasIds = array_values(array_unique($kelasIds));
+            $grades = array_values(array_unique($grades));
+            sort($grades);
+
+            if ($grades === []) {
+                $fallbackGrade = max(1, (int) ($eventMeta['grade'] ?? 7));
+                $grades = [$fallbackGrade];
+            }
+
+            $bankLevel = implode(',', array_map('strval', $grades));
+            $bankKelasSerialized = serialize(array_map(
+                static fn (int $kelasId): array => ['kelas_id' => (string) $kelasId],
+                $kelasIds
+            ));
+
+            $bankKode = substr(sprintf('WS-%s-%s', $examType !== '' ? $examType : 'CBT', $workspaceEventId), 0, 100);
+            $bankNama = substr((string) ($eventMeta['title'] ?? $bankKode), 0, 250);
+            $primaryGuruId = $teacherIds[0] ?? null;
+
+            $existingEvent = $this->getExamEventByWorkspace($eventSource, $workspaceEventId);
+            $previousTeacherIds = $existingEvent !== null ? $this->decodeIdArray($existingEvent['allowed_teacher_ids'] ?? null) : [];
+            $previousStudentIds = $existingEvent !== null ? $this->decodeIdArray($existingEvent['allowed_student_ids'] ?? null) : [];
+
+            if ($existingEvent !== null) {
+                $idBank = (int) $existingEvent['id_bank'];
+                $idJadwal = (int) $existingEvent['id_jadwal'];
+
+                $this->execute(
+                    'UPDATE cbt_bank_soal SET bank_jenis_id = ?, bank_level = ?, bank_kelas = ?, bank_mapel_id = ?, bank_guru_id = ?, bank_nama = ?, id_tp = ?, id_smt = ? WHERE id_bank = ?',
+                    [$idJenis, $bankLevel, $bankKelasSerialized, $idMapel, $primaryGuruId, $bankNama, $idTp, $idSmt, $idBank]
+                );
+            } else {
+                $existingBank = $this->fetchOne('SELECT id_bank FROM cbt_bank_soal WHERE bank_kode = ? LIMIT 1', [$bankKode]);
+                if ($existingBank !== null) {
+                    $idBank = (int) $existingBank['id_bank'];
+                    $this->execute(
+                        'UPDATE cbt_bank_soal SET bank_jenis_id = ?, bank_level = ?, bank_kelas = ?, bank_mapel_id = ?, bank_guru_id = ?, bank_nama = ?, id_tp = ?, id_smt = ? WHERE id_bank = ?',
+                        [$idJenis, $bankLevel, $bankKelasSerialized, $idMapel, $primaryGuruId, $bankNama, $idTp, $idSmt, $idBank]
+                    );
+                } else {
+                    $idBank = $this->insertRow('cbt_bank_soal', [
+                        'bank_jenis_id' => $idJenis,
+                        'bank_kode' => $bankKode,
+                        'bank_level' => $bankLevel,
+                        'bank_kelas' => $bankKelasSerialized,
+                        'bank_mapel_id' => $idMapel,
+                        'bank_jurusan_id' => 0,
+                        'bank_guru_id' => $primaryGuruId,
+                        'bank_nama' => $bankNama,
+                        'kkm' => 0,
+                        'jml_soal' => 0,
+                        'jml_esai' => 0,
+                        'tampil_pg' => 0,
+                        'tampil_esai' => 0,
+                        'bobot_pg' => 0,
+                        'bobot_esai' => 0,
+                        'opsi' => 4,
+                        'status' => 0,
+                        'id_tp' => $idTp,
+                        'id_smt' => $idSmt,
+                        'status_soal' => 0,
+                    ]);
+                }
+
+                $existingJadwal = $this->fetchOne('SELECT id_jadwal FROM cbt_jadwal WHERE id_bank = ? LIMIT 1', [$idBank]);
+                if ($existingJadwal !== null) {
+                    $idJadwal = (int) $existingJadwal['id_jadwal'];
+                } else {
+                    $examDate = (string) ($eventMeta['exam_date'] ?? date('Y-m-d'));
+                    $duration = max(1, (int) ($eventMeta['duration_minutes'] ?? 60));
+                    $requireToken = array_key_exists('require_token', $eventMeta) ? ((bool) $eventMeta['require_token'] ? 1 : 0) : 1;
+
+                    $idJadwal = $this->insertRow('cbt_jadwal', [
+                        'id_tp' => (string) $idTp,
+                        'id_smt' => (string) $idSmt,
+                        'id_bank' => $idBank,
+                        'id_jenis' => $idJenis,
+                        'tgl_mulai' => substr($examDate, 0, 20),
+                        'tgl_selesai' => substr($examDate, 0, 20),
+                        'durasi_ujian' => $duration,
+                        'pengawas' => serialize([]),
+                        'acak_soal' => 1,
+                        'acak_opsi' => 1,
+                        'hasil_tampil' => 0,
+                        'token' => $requireToken,
+                        'status' => 0,
+                        'ulang' => 0,
+                        'reset_login' => 0,
+                    ]);
+                }
+            }
+
+            // Update schedule date/duration/token on existing cbt_jadwal without touching active status or questions
+            $examDate = (string) ($eventMeta['exam_date'] ?? date('Y-m-d'));
+            $duration = max(1, (int) ($eventMeta['duration_minutes'] ?? 60));
+            $requireToken = array_key_exists('require_token', $eventMeta) ? ((bool) $eventMeta['require_token'] ? 1 : 0) : 1;
+            $this->execute(
+                'UPDATE cbt_jadwal SET id_tp = ?, id_smt = ?, id_jenis = ?, tgl_mulai = ?, tgl_selesai = ?, durasi_ujian = ?, token = ?, hasil_tampil = 0 WHERE id_jadwal = ?',
+                [(string) $idTp, (string) $idSmt, $idJenis, substr($examDate, 0, 20), substr($examDate, 0, 20), $duration, $requireToken, $idJadwal]
+            );
+
+            $startsAtStr = $this->combineDateTime($examDate, (string) ($eventMeta['starts_at'] ?? '00:00:00'));
+            $endsAtStr = $this->combineDateTime($examDate, (string) ($eventMeta['ends_at'] ?? '23:59:59'));
+            $now = $this->nowString();
+
+            $allowedStudentsJson = json_encode($studentIds);
+            $allowedTeachersJson = json_encode($teacherIds);
+
+            if ($existingEvent !== null) {
+                $this->execute(
+                    'UPDATE integration_exam_events SET audience_type = ?, id_jadwal = ?, id_bank = ?, id_tp = ?, id_smt = ?, starts_at = ?, ends_at = ?, allowed_student_ids = ?, allowed_teacher_ids = ?, require_token = ?, last_synced_at = ? WHERE id = ?',
+                    [
+                        $audienceType,
+                        $idJadwal,
+                        $idBank,
+                        $idTp,
+                        $idSmt,
+                        $startsAtStr,
+                        $endsAtStr,
+                        $allowedStudentsJson,
+                        $allowedTeachersJson,
+                        $requireToken,
+                        $now,
+                        (int) $existingEvent['id'],
+                    ]
+                );
+            } else {
+                $this->insertRow('integration_exam_events', [
+                    'event_source' => $eventSource,
+                    'workspace_event_id' => $workspaceEventId,
+                    'audience_type' => $audienceType,
+                    'id_jadwal' => $idJadwal,
+                    'id_bank' => $idBank,
+                    'id_tp' => $idTp,
+                    'id_smt' => $idSmt,
+                    'virtual_class_id' => null,
+                    'starts_at' => $startsAtStr,
+                    'ends_at' => $endsAtStr,
+                    'allowed_student_ids' => $allowedStudentsJson,
+                    'allowed_teacher_ids' => $allowedTeachersJson,
+                    'require_token' => $requireToken,
+                    'grading_closed' => 0,
+                    'last_synced_at' => $now,
+                ]);
+            }
+
+            $removedTeachers = array_values(array_diff($previousTeacherIds, $teacherIds));
+            $removedStudents = array_values(array_diff($previousStudentIds, $studentIds));
+
+            $revokedTeachers = $this->revokeTeachersWithoutOtherEvents($removedTeachers, $now);
+            $revokedStudents = $this->revokeStudentsWithoutOtherEvents($removedStudents, $now);
+
+            return [
+                'status' => 'ok',
+                'id_bank' => $idBank,
+                'id_jadwal' => $idJadwal,
+                'bank_kode' => $bankKode,
+                'active_term' => $activeTerm,
+                'synced_teachers' => count($teacherIds),
+                'synced_students' => count($studentIds),
+                'revoked_teachers' => $revokedTeachers,
+                'revoked_students' => $revokedStudents,
+                'conflicts' => [],
+            ];
+        });
+    }
+
+    private function combineDateTime(string $date, string $time): ?string
+    {
+        $date = trim($date);
+        $time = trim($time);
+        if ($date === '') {
+            return null;
+        }
+        if (strlen($time) === 5) {
+            $time .= ':00';
+        }
+        if ($time === '') {
+            $time = '00:00:00';
+        }
+
+        return substr($date, 0, 10) . ' ' . substr($time, 0, 8);
+    }
+
+    /**
+     * @param array<int, int> $removedTeacherIds
+     */
+    private function revokeTeachersWithoutOtherEvents(array $removedTeacherIds, string $now): int
+    {
+        if ($removedTeacherIds === []) {
+            return 0;
+        }
+
+        $events = $this->fetchAll('SELECT allowed_teacher_ids FROM integration_exam_events');
+        $activeTeacherPool = [];
+        foreach ($events as $event) {
+            foreach ($this->decodeIdArray($event['allowed_teacher_ids'] ?? null) as $tid) {
+                $activeTeacherPool[$tid] = true;
+            }
+        }
+
+        $revoked = 0;
+        foreach ($removedTeacherIds as $idGuru) {
+            if (isset($activeTeacherPool[$idGuru])) {
+                continue;
+            }
+            $link = $this->fetchOne('SELECT id, id_user FROM integration_teacher_links WHERE id_guru = ? LIMIT 1', [$idGuru]);
+            if ($link !== null) {
+                $this->execute('UPDATE integration_teacher_links SET is_active = 0, updated_at = ? WHERE id = ?', [$now, (int) $link['id']]);
+                $this->execute('UPDATE users SET active = 0 WHERE id = ?', [(int) $link['id_user']]);
+                $revoked++;
+            }
+        }
+
+        return $revoked;
+    }
+
+    /**
+     * @param array<int, int> $removedStudentIds
+     */
+    private function revokeStudentsWithoutOtherEvents(array $removedStudentIds, string $now): int
+    {
+        if ($removedStudentIds === []) {
+            return 0;
+        }
+
+        $events = $this->fetchAll('SELECT allowed_student_ids FROM integration_exam_events');
+        $activeStudentPool = [];
+        foreach ($events as $event) {
+            foreach ($this->decodeIdArray($event['allowed_student_ids'] ?? null) as $sid) {
+                $activeStudentPool[$sid] = true;
+            }
+        }
+
+        $revoked = 0;
+        foreach ($removedStudentIds as $idSiswa) {
+            if (isset($activeStudentPool[$idSiswa])) {
+                continue;
+            }
+            $link = $this->fetchOne('SELECT id, participant_code FROM integration_student_links WHERE id_siswa = ? LIMIT 1', [$idSiswa]);
+            if ($link !== null) {
+                $this->execute('UPDATE integration_student_links SET is_active = 0, updated_at = ? WHERE id = ?', [$now, (int) $link['id']]);
+                $siswa = $this->fetchOne('SELECT username FROM master_siswa WHERE id_siswa = ? LIMIT 1', [$idSiswa]);
+                $username = $siswa !== null ? (string) $siswa['username'] : (string) $link['participant_code'];
+                if ($username !== '') {
+                    $this->execute('UPDATE users SET active = 0 WHERE username = ?', [$username]);
+                }
+                $revoked++;
+            }
+        }
+
+        return $revoked;
+    }
+
+    /**
+     * @return array<int, int>
+     */
+    public function decodeIdArray(?string $json): array
+    {
+        if ($json === null || trim($json) === '') {
+            return [];
+        }
+        $decoded = json_decode($json, true);
+        if (! is_array($decoded)) {
+            return [];
+        }
+
+        return array_values(array_unique(array_map('intval', $decoded)));
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    public function getExamEventByWorkspace(string $eventSource, string $workspaceEventId): ?array
+    {
+        return $this->fetchOne(
+            'SELECT * FROM integration_exam_events WHERE event_source = ? AND workspace_event_id = ? LIMIT 1',
+            [$eventSource, $workspaceEventId]
+        );
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    public function getExamEventByJadwal(int $idJadwal): ?array
+    {
+        return $this->fetchOne(
+            'SELECT * FROM integration_exam_events WHERE id_jadwal = ? LIMIT 1',
+            [$idJadwal]
+        );
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    public function findStudentLinkByParticipant(string $participantType, string $workspaceParticipantId): ?array
+    {
+        return $this->fetchOne(
+            'SELECT * FROM integration_student_links WHERE participant_type = ? AND workspace_participant_id = ? LIMIT 1',
+            [$participantType, $workspaceParticipantId]
+        );
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    public function findStudentLinkBySiswaId(int $idSiswa): ?array
+    {
+        return $this->fetchOne(
+            'SELECT * FROM integration_student_links WHERE id_siswa = ? LIMIT 1',
+            [$idSiswa]
+        );
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    public function findTeacherLinkByWorkspaceUser(int $workspaceUserId): ?array
+    {
+        return $this->fetchOne(
+            'SELECT * FROM integration_teacher_links WHERE workspace_user_id = ? LIMIT 1',
+            [$workspaceUserId]
+        );
+    }
+
+    public function isAdminUser(int $idUser): bool
+    {
+        $row = $this->fetchOne(
+            "SELECT u.id
+             FROM users u
+             INNER JOIN users_groups ug ON ug.user_id = u.id
+             INNER JOIN groups g ON g.id = ug.group_id
+             WHERE u.id = ? AND g.name = 'admin' AND u.active = 1
+             LIMIT 1",
+            [$idUser]
+        );
+
+        return $row !== null;
+    }
+
+    public function isActiveAdminUsername(string $username): bool
+    {
+        $clean = trim($username);
+        if ($clean === '') {
+            return false;
+        }
+
+        $row = $this->fetchOne(
+            "SELECT u.id
+             FROM users u
+             INNER JOIN users_groups ug ON ug.user_id = u.id
+             INNER JOIN groups g ON g.id = ug.group_id
+             WHERE u.username = ? AND g.name = 'admin' AND u.active = 1
+             LIMIT 1",
+            [$clean]
+        );
+
+        return $row !== null;
+    }
+
+    public function isActiveAdminResetTarget(?string $selector, int $userId = 0): bool
+    {
+        $selector = trim((string) $selector);
+        if ($selector !== '') {
+            $row = $this->fetchOne(
+                "SELECT u.id
+                 FROM users u
+                 INNER JOIN users_groups ug ON ug.user_id = u.id
+                 INNER JOIN groups g ON g.id = ug.group_id
+                 WHERE u.forgotten_password_selector = ? AND g.name = 'admin' AND u.active = 1
+                 LIMIT 1",
+                [$selector]
+            );
+
+            return $row !== null;
+        }
+
+        if ($userId > 0) {
+            return $this->isAdminUser($userId);
+        }
+
+        return false;
+    }
+
+    /**
+     * Live lookup against integration_exam_events for a teacher user.
+     *
+     * @return array{id_guru:?int, events:array<int, array<string, mixed>>, allowed_bank_ids:array<int, int>, allowed_jadwal_ids:array<int, int>}
+     */
+    public function getAllowedEventsForTeacherUser(int $idUser): array
+    {
+        $link = $this->fetchOne(
+            'SELECT id_guru FROM integration_teacher_links WHERE id_user = ? AND is_active = 1 LIMIT 1',
+            [$idUser]
+        );
+        $idGuru = $link !== null ? (int) $link['id_guru'] : null;
+
+        if ($idGuru === null) {
+            $guru = $this->fetchOne('SELECT id_guru FROM master_guru WHERE id_user = ? LIMIT 1', [$idUser]);
+            $idGuru = $guru !== null ? (int) $guru['id_guru'] : null;
+        }
+
+        if ($idGuru === null || $idGuru <= 0) {
+            return [
+                'id_guru' => null,
+                'events' => [],
+                'allowed_bank_ids' => [],
+                'allowed_jadwal_ids' => [],
+            ];
+        }
+
+        $allEvents = $this->fetchAll('SELECT * FROM integration_exam_events');
+        $matched = [];
+        $bankIds = [];
+        $jadwalIds = [];
+
+        foreach ($allEvents as $event) {
+            $teachers = $this->decodeIdArray($event['allowed_teacher_ids'] ?? null);
+            if (in_array($idGuru, $teachers, true)) {
+                $matched[] = $event;
+                $bankIds[] = (int) $event['id_bank'];
+                $jadwalIds[] = (int) $event['id_jadwal'];
+            }
+        }
+
+        return [
+            'id_guru' => $idGuru,
+            'events' => $matched,
+            'allowed_bank_ids' => array_values(array_unique($bankIds)),
+            'allowed_jadwal_ids' => array_values(array_unique($jadwalIds)),
+        ];
+    }
+
+    /**
+     * Live lookup against integration_exam_events for a student user.
+     *
+     * @return array{id_siswa:?int, is_linked:bool, allowed_jadwal_ids:array<int, int>}
+     */
+    public function getAllowedScheduleIdsForStudentUser(int $idUser): array
+    {
+        $user = $this->fetchOne('SELECT username FROM users WHERE id = ? LIMIT 1', [$idUser]);
+        if ($user === null) {
+            return ['id_siswa' => null, 'is_linked' => false, 'allowed_jadwal_ids' => []];
+        }
+
+        $siswa = $this->fetchOne('SELECT id_siswa FROM master_siswa WHERE username = ? LIMIT 1', [(string) $user['username']]);
+        if ($siswa === null) {
+            return ['id_siswa' => null, 'is_linked' => false, 'allowed_jadwal_ids' => []];
+        }
+
+        $idSiswa = (int) $siswa['id_siswa'];
+        $link = $this->findStudentLinkBySiswaId($idSiswa);
+        $isLinked = $link !== null;
+
+        $allEvents = $this->fetchAll('SELECT id_jadwal, allowed_student_ids FROM integration_exam_events');
+        $jadwalIds = [];
+        foreach ($allEvents as $event) {
+            $students = $this->decodeIdArray($event['allowed_student_ids'] ?? null);
+            if (in_array($idSiswa, $students, true)) {
+                $jadwalIds[] = (int) $event['id_jadwal'];
+            }
+        }
+
+        return [
+            'id_siswa' => $idSiswa,
+            'is_linked' => $isLinked,
+            'allowed_jadwal_ids' => array_values(array_unique($jadwalIds)),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    public function getLatestActiveAttempt(int $idJadwal, int $idSiswa): ?array
+    {
+        return $this->fetchOne(
+            'SELECT * FROM integration_cbt_attempts WHERE id_jadwal = ? AND id_siswa = ? AND is_active = 1 ORDER BY attempt_number DESC LIMIT 1',
+            [$idJadwal, $idSiswa]
+        );
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function getOrCreateActiveAttempt(
+        int $idJadwal,
+        int $idSiswa,
+        string $eventSource = 'exam_schedule',
+        string $workspaceEventId = '',
+        string $participantType = 'student',
+        string $workspaceParticipantId = ''
+    ): array {
+        $existing = $this->getLatestActiveAttempt($idJadwal, $idSiswa);
+        if ($existing !== null) {
+            return $existing;
+        }
+
+        if ($workspaceEventId === '') {
+            $event = $this->getExamEventByJadwal($idJadwal);
+            if ($event !== null) {
+                $eventSource = (string) $event['event_source'];
+                $workspaceEventId = (string) $event['workspace_event_id'];
+            } else {
+                $workspaceEventId = (string) $idJadwal;
+            }
+        }
+
+        if ($workspaceParticipantId === '') {
+            $link = $this->findStudentLinkBySiswaId($idSiswa);
+            if ($link !== null) {
+                $participantType = (string) $link['participant_type'];
+                $workspaceParticipantId = (string) $link['workspace_participant_id'];
+            } else {
+                $workspaceParticipantId = (string) $idSiswa;
+            }
+        }
+
+        $maxRow = $this->fetchOne(
+            'SELECT COALESCE(MAX(attempt_number), 0) AS max_num FROM integration_cbt_attempts WHERE id_jadwal = ? AND id_siswa = ?',
+            [$idJadwal, $idSiswa]
+        );
+        $nextNumber = ((int) ($maxRow['max_num'] ?? 0)) + 1;
+
+        $now = $this->nowString();
+        $attemptId = $this->generateUuidV4();
+
+        $this->insertRow('integration_cbt_attempts', [
+            'attempt_id' => $attemptId,
+            'event_source' => $eventSource,
+            'workspace_event_id' => $workspaceEventId,
+            'id_jadwal' => $idJadwal,
+            'id_siswa' => $idSiswa,
+            'participant_type' => $participantType,
+            'workspace_participant_id' => $workspaceParticipantId,
+            'attempt_number' => $nextNumber,
+            'is_active' => 1,
+            'attempt_status' => 'in_progress',
+            'grading_status' => 'pending_grading',
+            'grading_revision' => 0,
+            'pg_nilai' => 0.00,
+            'kompleks_nilai' => 0.00,
+            'jodohkan_nilai' => 0.00,
+            'isian_nilai' => 0.00,
+            'essai_nilai' => 0.00,
+            'total_nilai' => 0.00,
+            'started_at' => $now,
+            'finished_at' => null,
+            'graded_at' => null,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+
+        return $this->fetchOne('SELECT * FROM integration_cbt_attempts WHERE attempt_id = ? LIMIT 1', [$attemptId]) ?? [];
+    }
+
+    /**
+     * Archive the latest active attempt (or legacy cbt_durasi_siswa) before Siswa/ulangiUjian or Siswa/applyAction deletes it.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function archiveActiveAttempt(int $idJadwal, int $idSiswa): ?array
+    {
+        if ($idJadwal <= 0 || $idSiswa <= 0) {
+            return null;
+        }
+
+        return $this->transaction(function () use ($idJadwal, $idSiswa): ?array {
+            $active = $this->getLatestActiveAttempt($idJadwal, $idSiswa);
+            $durasi = $this->fetchOne(
+                'SELECT * FROM cbt_durasi_siswa WHERE id_jadwal = ? AND id_siswa = ? ORDER BY id_durasi DESC LIMIT 1',
+                [$idJadwal, $idSiswa]
+            );
+            $nilai = $this->fetchOne(
+                'SELECT * FROM cbt_nilai WHERE id_jadwal = ? AND id_siswa = ? ORDER BY id_nilai DESC LIMIT 1',
+                [$idJadwal, $idSiswa]
+            );
+
+            if ($active === null && $durasi === null && $nilai === null) {
+                return null;
+            }
+
+            $now = $this->nowString();
+            $startedAt = ($durasi !== null && trim((string) ($durasi['mulai'] ?? '')) !== '')
+                ? trim((string) $durasi['mulai'])
+                : ($active['started_at'] ?? null);
+            $finishedAt = ($durasi !== null && trim((string) ($durasi['selesai'] ?? '')) !== '')
+                ? trim((string) $durasi['selesai'])
+                : ($active['finished_at'] ?? null);
+
+            $scores = $this->extractScoresForAttempt($idJadwal, $idSiswa, $nilai, $active);
+
+            if ($active !== null) {
+                $this->execute(
+                    'UPDATE integration_cbt_attempts
+                     SET is_active = 0,
+                         attempt_status = ?,
+                         pg_nilai = ?,
+                         kompleks_nilai = ?,
+                         jodohkan_nilai = ?,
+                         isian_nilai = ?,
+                         essai_nilai = ?,
+                         total_nilai = ?,
+                         started_at = ?,
+                         finished_at = ?,
+                         updated_at = ?
+                     WHERE attempt_id = ?',
+                    [
+                        'reset_archived',
+                        $scores['pg_nilai'],
+                        $scores['kompleks_nilai'],
+                        $scores['jodohkan_nilai'],
+                        $scores['isian_nilai'],
+                        $scores['essai_nilai'],
+                        $scores['total_nilai'],
+                        $startedAt,
+                        $finishedAt,
+                        $now,
+                        (string) $active['attempt_id'],
+                    ]
+                );
+
+                return $this->fetchOne('SELECT * FROM integration_cbt_attempts WHERE attempt_id = ? LIMIT 1', [(string) $active['attempt_id']]);
+            }
+
+            $event = $this->getExamEventByJadwal($idJadwal);
+            $eventSource = $event !== null ? (string) $event['event_source'] : 'exam_schedule';
+            $workspaceEventId = $event !== null ? (string) $event['workspace_event_id'] : (string) $idJadwal;
+
+            $link = $this->findStudentLinkBySiswaId($idSiswa);
+            $participantType = $link !== null ? (string) $link['participant_type'] : 'student';
+            $workspaceParticipantId = $link !== null ? (string) $link['workspace_participant_id'] : (string) $idSiswa;
+
+            $maxRow = $this->fetchOne(
+                'SELECT COALESCE(MAX(attempt_number), 0) AS max_num FROM integration_cbt_attempts WHERE id_jadwal = ? AND id_siswa = ?',
+                [$idJadwal, $idSiswa]
+            );
+            $nextNumber = ((int) ($maxRow['max_num'] ?? 0)) + 1;
+            $attemptId = $this->generateUuidV4();
+
+            $this->insertRow('integration_cbt_attempts', [
+                'attempt_id' => $attemptId,
+                'event_source' => $eventSource,
+                'workspace_event_id' => $workspaceEventId,
+                'id_jadwal' => $idJadwal,
+                'id_siswa' => $idSiswa,
+                'participant_type' => $participantType,
+                'workspace_participant_id' => $workspaceParticipantId,
+                'attempt_number' => $nextNumber,
+                'is_active' => 0,
+                'attempt_status' => 'reset_archived',
+                'grading_status' => ($nilai !== null && (int) ($nilai['dikoreksi'] ?? 0) === 1) ? 'final' : 'pending_grading',
+                'grading_revision' => 1,
+                'pg_nilai' => $scores['pg_nilai'],
+                'kompleks_nilai' => $scores['kompleks_nilai'],
+                'jodohkan_nilai' => $scores['jodohkan_nilai'],
+                'isian_nilai' => $scores['isian_nilai'],
+                'essai_nilai' => $scores['essai_nilai'],
+                'total_nilai' => $scores['total_nilai'],
+                'started_at' => $startedAt,
+                'finished_at' => $finishedAt,
+                'graded_at' => ($nilai !== null && (int) ($nilai['dikoreksi'] ?? 0) === 1) ? $now : null,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+
+            return $this->fetchOne('SELECT * FROM integration_cbt_attempts WHERE attempt_id = ? LIMIT 1', [$attemptId]);
+        });
+    }
+
+    /**
+     * @param array<string, mixed>|null $nilai
+     * @param array<string, mixed>|null $existingAttempt
+     * @return array{pg_nilai:float, kompleks_nilai:float, jodohkan_nilai:float, isian_nilai:float, essai_nilai:float, total_nilai:float}
+     */
+    private function extractScoresForAttempt(int $idJadwal, int $idSiswa, ?array $nilai, ?array $existingAttempt): array
+    {
+        if ($nilai !== null) {
+            $pg = round((float) ($nilai['pg_nilai'] ?? 0), 2);
+            $kompleks = round((float) ($nilai['kompleks_nilai'] ?? 0), 2);
+            $jodohkan = round((float) ($nilai['jodohkan_nilai'] ?? 0), 2);
+            $isian = round((float) ($nilai['isian_nilai'] ?? 0), 2);
+            $essai = round((float) ($nilai['essai_nilai'] ?? 0), 2);
+
+            return [
+                'pg_nilai' => $pg,
+                'kompleks_nilai' => $kompleks,
+                'jodohkan_nilai' => $jodohkan,
+                'isian_nilai' => $isian,
+                'essai_nilai' => $essai,
+                'total_nilai' => round($pg + $kompleks + $jodohkan + $isian + $essai, 2),
+            ];
+        }
+
+        $jadwal = $this->fetchOne('SELECT id_bank FROM cbt_jadwal WHERE id_jadwal = ? LIMIT 1', [$idJadwal]);
+        $bank = $jadwal !== null ? $this->fetchOne('SELECT * FROM cbt_bank_soal WHERE id_bank = ? LIMIT 1', [(int) $jadwal['id_bank']]) : null;
+        if ($bank !== null) {
+            $computed = $this->computeObjectiveScoresFromAnswers($idJadwal, $idSiswa, $bank);
+            if ($computed['total_nilai'] > 0) {
+                return $computed;
+            }
+        }
+
+        if ($existingAttempt !== null) {
+            return [
+                'pg_nilai' => round((float) ($existingAttempt['pg_nilai'] ?? 0), 2),
+                'kompleks_nilai' => round((float) ($existingAttempt['kompleks_nilai'] ?? 0), 2),
+                'jodohkan_nilai' => round((float) ($existingAttempt['jodohkan_nilai'] ?? 0), 2),
+                'isian_nilai' => round((float) ($existingAttempt['isian_nilai'] ?? 0), 2),
+                'essai_nilai' => round((float) ($existingAttempt['essai_nilai'] ?? 0), 2),
+                'total_nilai' => round((float) ($existingAttempt['total_nilai'] ?? 0), 2),
+            ];
+        }
+
+        return [
+            'pg_nilai' => 0.00,
+            'kompleks_nilai' => 0.00,
+            'jodohkan_nilai' => 0.00,
+            'isian_nilai' => 0.00,
+            'essai_nilai' => 0.00,
+            'total_nilai' => 0.00,
+        ];
+    }
+
+    /**
+     * Compute objective scores directly from cbt_soal_siswa + cbt_bank_soal when cbt_nilai is absent.
+     *
+     * @param array<string, mixed> $bank
+     * @return array{pg_nilai:float, kompleks_nilai:float, jodohkan_nilai:float, isian_nilai:float, essai_nilai:float, total_nilai:float}
+     */
+    public function computeObjectiveScoresFromAnswers(int $idJadwal, int $idSiswa, array $bank): array
+    {
+        $rows = $this->fetchAll(
+            'SELECT jenis_soal, jawaban_siswa, jawaban_benar, point_soal, nilai_koreksi
+             FROM cbt_soal_siswa
+             WHERE id_jadwal = ? AND id_siswa = ?',
+            [$idJadwal, $idSiswa]
+        );
+
+        $tampilPg = (int) ($bank['tampil_pg'] ?? 0);
+        $bobotPg = (float) ($bank['bobot_pg'] ?? 0);
+        $tampilKompleks = (int) ($bank['tampil_kompleks'] ?? 0);
+        $bobotKompleks = (float) ($bank['bobot_kompleks'] ?? 0);
+        $tampilJodohkan = (int) ($bank['tampil_jodohkan'] ?? 0);
+        $bobotJodohkan = (float) ($bank['bobot_jodohkan'] ?? 0);
+
+        $pgCorrect = 0;
+        $kompleksSum = 0.0;
+        $jodohkanSum = 0.0;
+
+        foreach ($rows as $row) {
+            $jenis = (int) ($row['jenis_soal'] ?? 0);
+            $ans = strtoupper(trim((string) ($row['jawaban_siswa'] ?? '')));
+            $key = strtoupper(trim((string) ($row['jawaban_benar'] ?? '')));
+
+            if ($jenis === 1) {
+                if ($ans !== '' && $key !== '' && $ans === $key) {
+                    $pgCorrect++;
+                }
+            } elseif ($jenis === 2) {
+                $score = max((float) ($row['nilai_koreksi'] ?? 0), (float) ($row['point_soal'] ?? 0));
+                if ($score <= 0 && $ans !== '' && $key !== '' && $ans === $key && $tampilKompleks > 0 && $bobotKompleks > 0) {
+                    $score = $bobotKompleks / $tampilKompleks;
+                }
+                $kompleksSum += $score;
+            } elseif ($jenis === 3) {
+                $score = max((float) ($row['nilai_koreksi'] ?? 0), (float) ($row['point_soal'] ?? 0));
+                if ($score <= 0 && $ans !== '' && $key !== '' && $ans === $key && $tampilJodohkan > 0 && $bobotJodohkan > 0) {
+                    $score = $bobotJodohkan / $tampilJodohkan;
+                }
+                $jodohkanSum += $score;
+            }
+        }
+
+        $pgNilai = ($tampilPg > 0 && $bobotPg > 0) ? round(($pgCorrect / $tampilPg) * $bobotPg, 2) : 0.00;
+        $kompleksNilai = $bobotKompleks > 0 ? round(min($bobotKompleks, $kompleksSum), 2) : round($kompleksSum, 2);
+        $jodohkanNilai = $bobotJodohkan > 0 ? round(min($bobotJodohkan, $jodohkanSum), 2) : round($jodohkanSum, 2);
+
+        return [
+            'pg_nilai' => $pgNilai,
+            'kompleks_nilai' => $kompleksNilai,
+            'jodohkan_nilai' => $jodohkanNilai,
+            'isian_nilai' => 0.00,
+            'essai_nilai' => 0.00,
+            'total_nilai' => round($pgNilai + $kompleksNilai + $jodohkanNilai, 2),
+        ];
+    }
+
+    /**
+     * Finalize or update active attempt after Siswa/selesaiujian, Siswa/applyaction (force), or Cbtnilai/* grading.
+     * Enqueues integration_result_outbox transactionally when grading_status is 'final'.
+     *
+     * @return array{attempt:array<string, mixed>, outbox_id:?int}|null
+     */
+    public function finalizeOrUpdateAttempt(int $idJadwal, int $idSiswa, bool $isRegrade = false): ?array
+    {
+        if ($idJadwal <= 0 || $idSiswa <= 0) {
+            return null;
+        }
+
+        $jadwal = $this->fetchOne('SELECT * FROM cbt_jadwal WHERE id_jadwal = ? LIMIT 1', [$idJadwal]);
+        if ($jadwal === null) {
+            return null;
+        }
+
+        $bank = $this->fetchOne('SELECT * FROM cbt_bank_soal WHERE id_bank = ? LIMIT 1', [(int) $jadwal['id_bank']]);
+        if ($bank === null) {
+            return null;
+        }
+
+        $durasi = $this->fetchOne(
+            'SELECT * FROM cbt_durasi_siswa WHERE id_jadwal = ? AND id_siswa = ? ORDER BY id_durasi DESC LIMIT 1',
+            [$idJadwal, $idSiswa]
+        );
+        $nilai = $this->fetchOne(
+            'SELECT * FROM cbt_nilai WHERE id_jadwal = ? AND id_siswa = ? ORDER BY id_nilai DESC LIMIT 1',
+            [$idJadwal, $idSiswa]
+        );
+
+        $isCompleted = $durasi !== null && (int) ($durasi['status'] ?? 0) === 2;
+        if (! $isCompleted && $nilai === null && ! $isRegrade) {
+            return null;
+        }
+
+        $isPureObjective = ((int) ($bank['tampil_esai'] ?? 0) === 0 && (int) ($bank['tampil_isian'] ?? 0) === 0);
+
+        return $this->transaction(function () use ($idJadwal, $idSiswa, $bank, $durasi, $nilai, $isPureObjective, $isRegrade): array {
+            $attempt = $this->getOrCreateActiveAttempt($idJadwal, $idSiswa);
+            $scores = $this->extractScoresForAttempt($idJadwal, $idSiswa, $nilai, $attempt);
+
+            $dikoreksi = $nilai !== null ? (int) ($nilai['dikoreksi'] ?? 0) : 0;
+            $gradingStatus = ($isPureObjective || $dikoreksi === 1) ? 'final' : 'pending_grading';
+
+            $now = $this->nowString();
+            $startedAt = ($durasi !== null && trim((string) ($durasi['mulai'] ?? '')) !== '')
+                ? trim((string) $durasi['mulai'])
+                : ($attempt['started_at'] ?? $now);
+            $finishedAt = ($durasi !== null && trim((string) ($durasi['selesai'] ?? '')) !== '')
+                ? trim((string) $durasi['selesai'])
+                : ($attempt['finished_at'] ?? $now);
+
+            $currentRev = (int) ($attempt['grading_revision'] ?? 0);
+            $wasAlreadyFinal = (string) ($attempt['grading_status'] ?? '') === 'final';
+
+            $shouldEnqueue = false;
+            $newRev = $currentRev;
+
+            if ($gradingStatus === 'final') {
+                if (! $wasAlreadyFinal || $currentRev === 0 || $isRegrade) {
+                    $newRev = $currentRev + 1;
+                    $shouldEnqueue = true;
+                }
+            }
+
+            $gradedAt = $gradingStatus === 'final' ? $now : ($attempt['graded_at'] ?? null);
+
+            $this->execute(
+                'UPDATE integration_cbt_attempts
+                 SET attempt_status = ?,
+                     grading_status = ?,
+                     grading_revision = ?,
+                     pg_nilai = ?,
+                     kompleks_nilai = ?,
+                     jodohkan_nilai = ?,
+                     isian_nilai = ?,
+                     essai_nilai = ?,
+                     total_nilai = ?,
+                     started_at = ?,
+                     finished_at = ?,
+                     graded_at = ?,
+                     updated_at = ?
+                 WHERE attempt_id = ?',
+                [
+                    'submitted',
+                    $gradingStatus,
+                    $newRev,
+                    $scores['pg_nilai'],
+                    $scores['kompleks_nilai'],
+                    $scores['jodohkan_nilai'],
+                    $scores['isian_nilai'],
+                    $scores['essai_nilai'],
+                    $scores['total_nilai'],
+                    $startedAt,
+                    $finishedAt,
+                    $gradedAt,
+                    $now,
+                    (string) $attempt['attempt_id'],
+                ]
+            );
+
+            $updated = $this->fetchOne(
+                'SELECT * FROM integration_cbt_attempts WHERE attempt_id = ? LIMIT 1',
+                [(string) $attempt['attempt_id']]
+            ) ?? $attempt;
+
+            $outboxId = null;
+            if ($shouldEnqueue) {
+                $link = $this->findStudentLinkBySiswaId($idSiswa);
+                $participantCode = $link !== null ? (string) $link['participant_code'] : null;
+                $payload = $this->buildResultPayload($updated, $participantCode);
+                $outboxId = $this->enqueueOutbox((string) $updated['attempt_id'], $newRev, $payload);
+            }
+
+            return [
+                'attempt' => $updated,
+                'outbox_id' => $outboxId,
+            ];
+        });
+    }
+
+    /**
+     * Build v1 result payload strictly excluding student answers.
+     *
+     * @param array<string, mixed> $attempt
+     * @return array<string, mixed>
+     */
+    public function buildResultPayload(array $attempt, ?string $participantCode = null): array
+    {
+        if ($participantCode === null || $participantCode === '') {
+            $siswa = $this->fetchOne('SELECT nisn FROM master_siswa WHERE id_siswa = ? LIMIT 1', [(int) $attempt['id_siswa']]);
+            $participantCode = $siswa !== null ? (string) $siswa['nisn'] : '';
+        }
+
+        return [
+            'attempt_id' => (string) $attempt['attempt_id'],
+            'event_source' => (string) $attempt['event_source'],
+            'workspace_event_id' => (string) $attempt['workspace_event_id'],
+            'participant_type' => (string) $attempt['participant_type'],
+            'workspace_participant_id' => (string) $attempt['workspace_participant_id'],
+            'participant_code' => $participantCode,
+            'id_jadwal' => (int) $attempt['id_jadwal'],
+            'attempt_number' => (int) $attempt['attempt_number'],
+            'attempt_status' => (string) $attempt['attempt_status'],
+            'grading_status' => (string) $attempt['grading_status'],
+            'grading_revision' => (int) $attempt['grading_revision'],
+            'scores' => [
+                'pg' => round((float) $attempt['pg_nilai'], 2),
+                'kompleks' => round((float) $attempt['kompleks_nilai'], 2),
+                'jodohkan' => round((float) $attempt['jodohkan_nilai'], 2),
+                'isian' => round((float) $attempt['isian_nilai'], 2),
+                'esai' => round((float) $attempt['essai_nilai'], 2),
+                'total' => round((float) $attempt['total_nilai'], 2),
+            ],
+            'started_at' => $this->toIso8601Jakarta($attempt['started_at'] ?? null),
+            'finished_at' => $this->toIso8601Jakarta($attempt['finished_at'] ?? null),
+            'graded_at' => $this->toIso8601Jakarta($attempt['graded_at'] ?? null),
+        ];
+    }
+
+    private function toIso8601Jakarta(?string $dt): ?string
+    {
+        if ($dt === null || trim($dt) === '') {
+            return null;
+        }
+
+        try {
+            $tz = new DateTimeZone('Asia/Jakarta');
+
+            return (new DateTimeImmutable($dt, $tz))->format(DateTimeInterface::ATOM);
+        } catch (Throwable) {
+            return $dt;
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     */
+    public function enqueueOutbox(string $attemptId, int $gradingRevision, array $payload): int
+    {
+        $existing = $this->fetchOne(
+            'SELECT id FROM integration_result_outbox WHERE attempt_id = ? AND grading_revision = ? LIMIT 1',
+            [$attemptId, $gradingRevision]
+        );
+        $now = $this->nowString();
+        $json = (string) json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+
+        if ($existing !== null) {
+            $this->execute(
+                'UPDATE integration_result_outbox SET payload_json = ?, status = ?, next_retry_at = ?, updated_at = ? WHERE id = ?',
+                [$json, 'pending', $now, $now, (int) $existing['id']]
+            );
+
+            return (int) $existing['id'];
+        }
+
+        return $this->insertRow('integration_result_outbox', [
+            'attempt_id' => $attemptId,
+            'grading_revision' => $gradingRevision,
+            'payload_json' => $json,
+            'status' => 'pending',
+            'attempts' => 0,
+            'next_retry_at' => $now,
+            'last_error' => null,
+            'sent_at' => null,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    public function getDueOutbox(int $limit = 50, ?string $attemptId = null, bool $force = false): array
+    {
+        $limit = max(1, min(500, $limit));
+        $now = $this->nowString();
+
+        if ($attemptId !== null && trim($attemptId) !== '') {
+            if ($force) {
+                return $this->fetchAll(
+                    "SELECT * FROM integration_result_outbox WHERE attempt_id = ? AND status IN ('pending', 'failed') ORDER BY id ASC LIMIT {$limit}",
+                    [trim($attemptId)]
+                );
+            }
+
+            return $this->fetchAll(
+                "SELECT * FROM integration_result_outbox WHERE attempt_id = ? AND status IN ('pending', 'failed') AND (next_retry_at IS NULL OR next_retry_at <= ?) ORDER BY id ASC LIMIT {$limit}",
+                [trim($attemptId), $now]
+            );
+        }
+
+        if ($force) {
+            return $this->fetchAll(
+                "SELECT * FROM integration_result_outbox WHERE status IN ('pending', 'failed') ORDER BY id ASC LIMIT {$limit}"
+            );
+        }
+
+        return $this->fetchAll(
+            "SELECT * FROM integration_result_outbox WHERE status IN ('pending', 'failed') AND (next_retry_at IS NULL OR next_retry_at <= ?) ORDER BY id ASC LIMIT {$limit}",
+            [$now]
+        );
+    }
+
+    /**
+     * @return array{pending:int, failed:int, sent:int}
+     */
+    public function getOutboxStats(): array
+    {
+        $rows = $this->fetchAll('SELECT status, COUNT(*) AS cnt FROM integration_result_outbox GROUP BY status');
+        $stats = ['pending' => 0, 'failed' => 0, 'sent' => 0];
+        foreach ($rows as $row) {
+            $st = (string) ($row['status'] ?? '');
+            if (array_key_exists($st, $stats)) {
+                $stats[$st] = (int) $row['cnt'];
+            }
+        }
+
+        return $stats;
+    }
+
+    public function markOutboxSent(int $outboxId): void
+    {
+        $now = $this->nowString();
+        $this->execute(
+            "UPDATE integration_result_outbox SET status = 'sent', attempts = attempts + 1, sent_at = ?, last_error = NULL, updated_at = ? WHERE id = ?",
+            [$now, $now, $outboxId]
+        );
+    }
+
+    public function markOutboxFailed(int $outboxId, string $errorMessage, int $currentAttempts): void
+    {
+        $nextAttempt = $currentAttempts + 1;
+        $backoffSchedule = [60, 300, 900, 3600];
+        $delaySeconds = $backoffSchedule[min($nextAttempt - 1, count($backoffSchedule) - 1)];
+
+        $tz = new DateTimeZone('Asia/Jakarta');
+        $nowObj = new DateTimeImmutable('now', $tz);
+        $now = $nowObj->format('Y-m-d H:i:s');
+        $nextRetryAt = $nowObj->modify("+{$delaySeconds} seconds")->format('Y-m-d H:i:s');
+
+        $this->execute(
+            "UPDATE integration_result_outbox SET status = 'failed', attempts = ?, next_retry_at = ?, last_error = ?, updated_at = ? WHERE id = ?",
+            [$nextAttempt, $nextRetryAt, substr($errorMessage, 0, 2000), $now, $outboxId]
+        );
+    }
+
+    public function consumeNonce(string $integrationKey, string $nonce, int $ttlSeconds = 300): bool
+    {
+        $integrationKey = trim($integrationKey);
+        $nonce = trim($nonce);
+        if ($integrationKey === '' || $nonce === '') {
+            return false;
+        }
+
+        $createdAt = $this->utcNowString(0);
+        $expiresAt = $this->utcNowString(max(1, $ttlSeconds));
+
+        $ciDb = $this->getCiDb();
+        $prevCiDebug = null;
+        if ($ciDb !== null && property_exists($ciDb, 'db_debug')) {
+            $prevCiDebug = $ciDb->db_debug;
+            $ciDb->db_debug = false;
+        }
+
+        try {
+            $this->insertRow('integration_nonces', [
+                'integration_key' => $integrationKey,
+                'nonce' => $nonce,
+                'expires_at' => $expiresAt,
+                'created_at' => $createdAt,
+            ]);
+
+            if ($ciDb !== null && method_exists($ciDb, 'error')) {
+                $err = $ciDb->error();
+                if (! empty($err['code'])) {
+                    return false;
+                }
+            }
+
+            return true;
+        } catch (Throwable) {
+            return false;
+        } finally {
+            if ($prevCiDebug !== null && $ciDb !== null) {
+                $ciDb->db_debug = $prevCiDebug;
+            }
+        }
+    }
+
+    public function purgeExpiredNonces(): int
+    {
+        $nowUtc = $this->utcNowString(0);
+
+        return $this->execute('DELETE FROM integration_nonces WHERE expires_at < ?', [$nowUtc]);
+    }
+}

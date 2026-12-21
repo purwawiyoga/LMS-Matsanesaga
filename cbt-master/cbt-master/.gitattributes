@@ -1,3 +1,0 @@
-# Enforce LF for shell scripts and Docker files to avoid container startup issues
-*.sh text eol=lf
-Dockerfile text eol=lf

@@ -1,0 +1,52 @@
+name: tests
+
+on:
+  push:
+    branches:
+      - master
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # v2
+        with:
+          php-version: '8.2'
+          extensions: mysqli, pdo, pdo_mysql, pdo_sqlite, sqlite3, curl, json, mbstring, gd, zip, xml
+          coverage: none
+
+      - name: Lint plain-PHP integration files
+        run: |
+          set -euo pipefail
+          files=(
+            application/controllers/Sso.php
+            application/controllers/Integration_api.php
+            application/models/Integration_model.php
+            application/libraries/Integration_client.php
+            application/hooks/Integration_hooks.php
+            application/config/integration.php
+            application/config/config.php
+            application/config/hooks.php
+            scripts/migrate_cbt_integration.php
+            scripts/integration_retry_outbox.php
+          )
+          shopt -s nullglob
+          files+=(tests/*.php)
+          for file in "${files[@]}"; do
+            php -l "${file}"
+          done
+
+      - name: Run integration test suite
+        run: php tests/run_all.php

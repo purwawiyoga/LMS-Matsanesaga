@@ -1,0 +1,796 @@
+<?php
+
+defined('BASEPATH') || define('INTEGRATION_HOOKS_STANDALONE', true);
+
+class Integration_hooks
+{
+    private bool $testMode = false;
+    /** @var array<string, mixed>|null */
+    private ?array $testContext = null;
+    /** @var PDO|mysqli|null */
+    private $testConnection = null;
+    /** @var array{status:int, body:string}|null */
+    private ?array $lastResponse = null;
+
+    public function setTestMode(bool $enabled): self
+    {
+        $this->testMode = $enabled;
+
+        return $this;
+    }
+
+    /**
+     * @param PDO|mysqli|null $connection
+     * @param array<string, mixed>|null $context
+     */
+    public function setTestContext($connection, ?array $context = null): self
+    {
+        $this->testConnection = $connection;
+        $this->testContext = $context;
+
+        return $this;
+    }
+
+    /**
+     * @return array{status:int, body:string}|null
+     */
+    public function getLastResponse(): ?array
+    {
+        return $this->lastResponse;
+    }
+
+    public function pre_controller(): bool
+    {
+        $this->lastResponse = null;
+        [$class, $method, $segments] = $this->resolvePreControllerRoute();
+
+        $isAuthAction = ($class === 'auth' && in_array($method, ['cek_login', 'forgot_password', 'reset_password'], true));
+        $isResetAction = ($class === 'siswa' && in_array($method, ['ulangiujian', 'applyaction'], true));
+
+        if (! $isAuthAction && ! $isResetAction) {
+            return true;
+        }
+
+        $openedMysqli = null;
+        $connection = $this->testConnection;
+
+        if ($connection === null) {
+            $openedMysqli = $this->openLightweightMysqli();
+            $connection = $openedMysqli;
+        }
+
+        if ($connection === null) {
+            return true;
+        }
+
+        try {
+            $model = $this->makeIntegrationModel($connection);
+
+            if ($isAuthAction) {
+                return $this->guardLocalAuthInPreController($model, $method, $segments);
+            }
+
+            if ($isResetAction) {
+                $this->archiveAttemptsBeforeReset($model, $method, $segments);
+            }
+
+            return true;
+        } finally {
+            if ($openedMysqli instanceof mysqli) {
+                @$openedMysqli->close();
+            }
+        }
+    }
+
+    public function post_controller_constructor(): bool
+    {
+        $this->lastResponse = null;
+        $CI = $this->resolveCiInstance();
+        if ($CI === null || ! isset($CI->ion_auth) || ! $CI->ion_auth->logged_in()) {
+            return true;
+        }
+
+        if ($CI->ion_auth->is_admin()) {
+            return true;
+        }
+
+        [$class, $method, $segments] = $this->resolvePostControllerRoute($CI);
+        $model = $this->resolveCiIntegrationModel($CI);
+        if ($model === null) {
+            return true;
+        }
+
+        $userId = (int) $CI->session->userdata('user_id');
+
+        if ($CI->ion_auth->in_group('guru')) {
+            return $this->enforceTeacherScope($model, $userId, $class, $method, $segments);
+        }
+
+        if ($CI->ion_auth->in_group('siswa')) {
+            $ssoActive = (bool) $CI->session->userdata('cbt_sso_active');
+
+            return $this->enforceStudentScope($model, $userId, $ssoActive, $class, $method, $segments);
+        }
+
+        return true;
+    }
+
+    public function post_controller(): void
+    {
+        $CI = $this->resolveCiInstance();
+        if ($CI === null) {
+            return;
+        }
+
+        [$class, $method] = $this->resolvePostControllerRoute($CI);
+
+        $isStudentFinish = ($class === 'siswa' && in_array($method, ['selesaiujian', 'applyaction'], true));
+        $isTeacherGrade = ($class === 'cbtnilai' && in_array($method, ['tandaikoreksi', 'tandaisemua', 'simpankoreksi', 'simpankoreksiessai'], true));
+
+        if (! $isStudentFinish && ! $isTeacherGrade) {
+            return;
+        }
+
+        $model = $this->resolveCiIntegrationModel($CI);
+        if ($model === null) {
+            return;
+        }
+
+        $pairs = $this->extractTargetPairsForPostController($class, $method);
+        if ($pairs === []) {
+            return;
+        }
+
+        $enqueuedAttemptIds = [];
+        foreach ($pairs as $pair) {
+            $isRegrade = $isTeacherGrade;
+            $res = $model->finalizeOrUpdateAttempt($pair['id_jadwal'], $pair['id_siswa'], $isRegrade);
+            if ($res !== null && ! empty($res['outbox_id']) && ! empty($res['attempt']['attempt_id'])) {
+                $enqueuedAttemptIds[] = (string) $res['attempt']['attempt_id'];
+            }
+        }
+
+        if ($enqueuedAttemptIds !== []) {
+            $this->bestEffortFlushOutbox($CI, $model, array_values(array_unique($enqueuedAttemptIds)));
+        }
+    }
+
+    public function log_queries_guarded(): void
+    {
+        $CI = $this->resolveCiInstance();
+        if ($CI === null || ! isset($CI->router)) {
+            return;
+        }
+
+        $class = strtolower((string) ($CI->router->class ?? ''));
+        if (in_array($class, ['integration_api', 'sso'], true)) {
+            return;
+        }
+
+        $dbLogPath = (defined('APPPATH') ? APPPATH : dirname(__DIR__) . DIRECTORY_SEPARATOR) . 'hooks' . DIRECTORY_SEPARATOR . 'Db_log.php';
+        if (is_file($dbLogPath)) {
+            if (! class_exists('Db_log', false)) {
+                require_once $dbLogPath;
+            }
+            if (class_exists('Db_log', false)) {
+                $logger = new Db_log();
+                $logger->logQueries();
+            }
+        }
+    }
+
+    /**
+     * @param array<int, string> $segments
+     */
+    private function guardLocalAuthInPreController(Integration_model $model, string $method, array $segments): bool
+    {
+        if ($method === 'cek_login') {
+            $identity = trim((string) ($_POST['identity'] ?? ''));
+            if (! $model->isActiveAdminUsername($identity)) {
+                return $this->abortForbidden(
+                    json_encode([
+                        'status' => false,
+                        'failed' => 'Login lokal dinonaktifkan. Gunakan SSO Workspace.',
+                    ], JSON_UNESCAPED_SLASHES),
+                    true
+                );
+            }
+
+            return true;
+        }
+
+        if ($method === 'forgot_password') {
+            $requestMethod = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+            if ($requestMethod === 'POST' || isset($_POST['identity'])) {
+                $identity = trim((string) ($_POST['identity'] ?? ''));
+                if (! $model->isActiveAdminUsername($identity)) {
+                    return $this->abortForbidden('Reset password lokal hanya tersedia untuk akun admin darurat.', false);
+                }
+            }
+
+            return true;
+        }
+
+        if ($method === 'reset_password') {
+            $code = (string) ($segments[3] ?? ($_GET['code'] ?? ($_POST['code'] ?? '')));
+            $selector = $code !== '' ? explode('.', $code)[0] : '';
+            $userId = (int) ($_POST['user_id'] ?? 0);
+
+            if (! $model->isActiveAdminResetTarget($selector, $userId)) {
+                return $this->abortForbidden('Reset password lokal hanya tersedia untuk akun admin darurat.', false);
+            }
+
+            return true;
+        }
+
+        return true;
+    }
+
+    /**
+     * @param array<int, string> $segments
+     */
+    private function archiveAttemptsBeforeReset(Integration_model $model, string $method, array $segments): void
+    {
+        if ($method === 'applyaction') {
+            $idJadwal = (int) ($_POST['jadwal'] ?? ($_POST['id_jadwal'] ?? 0));
+            if ($idJadwal <= 0) {
+                return;
+            }
+
+            $aksiRaw = (string) ($_POST['aksi'] ?? '');
+            $aksi = json_decode($aksiRaw, true);
+            if (! is_array($aksi)) {
+                return;
+            }
+
+            $studentIds = [];
+            if (is_array($aksi['ulang'] ?? null)) {
+                foreach ($aksi['ulang'] as $sid) {
+                    $idSiswa = (int) $sid;
+                    if ($idSiswa > 0) {
+                        $studentIds[] = $idSiswa;
+                    }
+                }
+            }
+
+            if (is_array($aksi['hapus'] ?? null)) {
+                $suffix = '0' . $idJadwal;
+                foreach ($aksi['hapus'] as $entry) {
+                    $entryStr = (string) $entry;
+                    if ($entryStr !== '' && str_ends_with($entryStr, $suffix)) {
+                        $prefix = substr($entryStr, 0, -strlen($suffix));
+                        $idSiswa = (int) $prefix;
+                        if ($idSiswa > 0) {
+                            $studentIds[] = $idSiswa;
+                        }
+                    }
+                }
+            }
+
+            foreach (array_values(array_unique($studentIds)) as $idSiswa) {
+                $model->archiveActiveAttempt($idJadwal, $idSiswa);
+            }
+
+            return;
+        }
+
+        if ($method === 'ulangiujian') {
+            $idJadwal = (int) ($_POST['id_jadwal'] ?? ($_POST['jadwal'] ?? ($_GET['id_jadwal'] ?? ($_GET['jadwal'] ?? 0))));
+            $idSiswa = (int) ($_POST['id_siswa'] ?? ($_POST['siswa'] ?? ($_GET['id_siswa'] ?? ($_GET['siswa'] ?? 0))));
+
+            if ($idJadwal > 0 && $idSiswa > 0) {
+                $model->archiveActiveAttempt($idJadwal, $idSiswa);
+
+                return;
+            }
+
+            $seg3 = (int) ($segments[3] ?? 0);
+            $seg4 = (int) ($segments[4] ?? 0);
+
+            if ($seg3 > 0 && $seg4 > 0) {
+                // Check which segment order matches an active attempt or cbt_durasi_siswa row
+                $matchFirstOrder = $model->getLatestActiveAttempt($seg3, $seg4) !== null
+                    || $model->fetchOne('SELECT id_durasi FROM cbt_durasi_siswa WHERE id_jadwal = ? AND id_siswa = ? LIMIT 1', [$seg3, $seg4]) !== null;
+
+                if ($matchFirstOrder) {
+                    $model->archiveActiveAttempt($seg3, $seg4);
+                } else {
+                    $matchSecondOrder = $model->getLatestActiveAttempt($seg4, $seg3) !== null
+                        || $model->fetchOne('SELECT id_durasi FROM cbt_durasi_siswa WHERE id_jadwal = ? AND id_siswa = ? LIMIT 1', [$seg4, $seg3]) !== null;
+                    if ($matchSecondOrder) {
+                        $model->archiveActiveAttempt($seg4, $seg3);
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * @param array<int, string> $segments
+     */
+    private function enforceTeacherScope(
+        Integration_model $model,
+        int $userId,
+        string $class,
+        string $method,
+        array $segments
+    ): bool {
+        $guardedControllers = ['cbtbanksoal', 'cbtjadwal', 'cbtnilai', 'cbtstatus', 'cbtanalisis', 'cbtrekap', 'cbtcetak'];
+        if (! in_array($class, $guardedControllers, true)) {
+            return true;
+        }
+
+        $scope = $model->getAllowedEventsForTeacherUser($userId);
+        $allowedBankIds = $scope['allowed_bank_ids'];
+        $allowedJadwalIds = $scope['allowed_jadwal_ids'];
+
+        if ($class === 'cbtbanksoal') {
+            if ($method === 'addbank') {
+                return $this->abortForbidden('Pembuatan bank soal baru dilakukan melalui sinkronisasi Workspace.', false);
+            }
+
+            $bankRestrictedMethods = [
+                'editbank', 'detail', 'buatsoal', 'soal', 'importsoal', 'getsoalsiswa',
+                'copybanksoal', 'deletebank', 'deleteallbank', 'savesoal', 'hapussoal',
+                'tambahsoal', 'savebank', 'uploadfile',
+            ];
+
+            if (in_array($method, $bankRestrictedMethods, true)) {
+                $targetBankIds = $this->extractIdsFromRequest(['id_bank', 'bank_id', 'bank', 'ids', 'checked'], $segments[3] ?? null);
+                if ($targetBankIds === []) {
+                    return $this->abortForbidden('Akses bank soal tidak diizinkan.', false);
+                }
+                foreach ($targetBankIds as $bankId) {
+                    if (! in_array($bankId, $allowedBankIds, true)) {
+                        return $this->abortForbidden('Anda tidak ditugaskan pada bank soal ini.', false);
+                    }
+                }
+            }
+
+            return true;
+        }
+
+        if ($class === 'cbtjadwal') {
+            if ($method === 'add') {
+                $segId = (int) ($segments[3] ?? 0);
+                if ($segId <= 0 || ! in_array($segId, $allowedJadwalIds, true)) {
+                    return $this->abortForbidden('Pembuatan atau perubahan jadwal di luar penugasan Anda tidak diizinkan.', false);
+                }
+
+                return true;
+            }
+
+            $jadwalMutating = ['savejadwal', 'deletejadwal', 'deletealljadwal', 'edit'];
+            if (in_array($method, $jadwalMutating, true)) {
+                $targetJadwalIds = $this->extractIdsFromRequest(['id_jadwal', 'jadwal', 'checked'], $segments[3] ?? null);
+                $targetBankIds = $this->extractIdsFromRequest(['id_bank', 'bank_id', 'bank'], null);
+
+                if ($targetJadwalIds === [] && $targetBankIds === []) {
+                    return $this->abortForbidden('Akses jadwal tidak diizinkan.', false);
+                }
+                foreach ($targetJadwalIds as $jid) {
+                    if (! in_array($jid, $allowedJadwalIds, true)) {
+                        return $this->abortForbidden('Anda tidak ditugaskan pada jadwal ujian ini.', false);
+                    }
+                }
+                foreach ($targetBankIds as $bid) {
+                    if (! in_array($bid, $allowedBankIds, true)) {
+                        return $this->abortForbidden('Anda tidak ditugaskan pada bank soal jadwal ini.', false);
+                    }
+                }
+            }
+
+            return true;
+        }
+
+        // cbtnilai, cbtstatus, cbtanalisis, cbtrekap, cbtcetak
+        $targetJadwalIds = $this->extractIdsFromRequest(['id_jadwal', 'jadwal', 'checked'], is_numeric($segments[3] ?? null) ? $segments[3] : null);
+        $targetBankIds = $this->extractIdsFromRequest(['id_bank', 'bank_id', 'bank'], null);
+
+        $mutatingMethods = ['tandaikoreksi', 'tandaisemua', 'simpankoreksi', 'simpankoreksiessai', 'applyaction', 'ulangirekap', 'savekoreksi'];
+        if (in_array($method, $mutatingMethods, true) && $targetJadwalIds === [] && $targetBankIds === []) {
+            return $this->abortForbidden('Target jadwal tidak valid atau tidak diizinkan.', false);
+        }
+
+        foreach ($targetJadwalIds as $jid) {
+            if (! in_array($jid, $allowedJadwalIds, true)) {
+                return $this->abortForbidden('Anda tidak memiliki akses ke jadwal ujian ini.', false);
+            }
+        }
+        foreach ($targetBankIds as $bid) {
+            if (! in_array($bid, $allowedBankIds, true)) {
+                return $this->abortForbidden('Anda tidak memiliki akses ke bank soal ini.', false);
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * @param array<int, string> $segments
+     */
+    private function enforceStudentScope(
+        Integration_model $model,
+        int $userId,
+        bool $ssoActive,
+        string $class,
+        string $method,
+        array $segments
+    ): bool {
+        $studentScope = $model->getAllowedScheduleIdsForStudentUser($userId);
+        if (! $ssoActive && ! $studentScope['is_linked']) {
+            return true;
+        }
+
+        if ($class === 'sso' || ($class === 'auth' && $method === 'logout')) {
+            return true;
+        }
+
+        if ($class !== 'siswa') {
+            return $this->abortForbidden('Akses halaman non-CBT dinonaktifkan untuk peserta SSO.', false);
+        }
+
+        $allowedMethods = [
+            'index', 'cbt', 'konfirmasi', 'penilaian', 'validasisiswa',
+            'loadnomorsoal', 'savejawaban', 'selesaiujian', 'leavecbt',
+        ];
+        if (! in_array($method, $allowedMethods, true)) {
+            return $this->abortForbidden('Akses fitur ini dinonaktifkan untuk peserta ujian.', false);
+        }
+
+        $allowedJadwalIds = $studentScope['allowed_jadwal_ids'];
+        $targetJadwalIds = $this->extractIdsFromRequest(['jadwal', 'id_jadwal'], null);
+        if (in_array($method, ['konfirmasi', 'penilaian'], true) && is_numeric($segments[3] ?? null)) {
+            $targetJadwalIds[] = (int) $segments[3];
+        }
+
+        foreach (array_values(array_unique($targetJadwalIds)) as $jid) {
+            if ($jid > 0 && ! in_array($jid, $allowedJadwalIds, true)) {
+                return $this->abortForbidden('Anda tidak terdaftar pada jadwal ujian ini.', false);
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * @return array<int, array{id_jadwal:int, id_siswa:int}>
+     */
+    private function extractTargetPairsForPostController(string $class, string $method): array
+    {
+        $pairs = [];
+
+        if ($class === 'siswa' && $method === 'selesaiujian') {
+            $idJadwal = (int) ($_POST['jadwal'] ?? ($_POST['id_jadwal'] ?? 0));
+            $idSiswa = (int) ($_POST['siswa'] ?? ($_POST['id_siswa'] ?? 0));
+            if ($idJadwal > 0 && $idSiswa > 0) {
+                $pairs[] = ['id_jadwal' => $idJadwal, 'id_siswa' => $idSiswa];
+            }
+
+            return $pairs;
+        }
+
+        if ($class === 'siswa' && $method === 'applyaction') {
+            $idJadwal = (int) ($_POST['jadwal'] ?? ($_POST['id_jadwal'] ?? 0));
+            $aksi = json_decode((string) ($_POST['aksi'] ?? ''), true);
+            if ($idJadwal <= 0 || ! is_array($aksi)) {
+                return [];
+            }
+
+            $forcedStudents = [];
+            if (is_array($aksi['force'] ?? null)) {
+                $suffix = '0' . $idJadwal;
+                foreach ($aksi['force'] as $entry) {
+                    $entryStr = (string) $entry;
+                    if ($entryStr !== '' && str_ends_with($entryStr, $suffix)) {
+                        $sid = (int) substr($entryStr, 0, -strlen($suffix));
+                        if ($sid > 0) {
+                            $forcedStudents[] = $sid;
+                        }
+                    }
+                }
+            }
+            if ($forcedStudents === [] && is_array($aksi['log'] ?? null) && ! empty($aksi['force'])) {
+                foreach ($aksi['log'] as $sid) {
+                    $idSiswa = (int) $sid;
+                    if ($idSiswa > 0) {
+                        $forcedStudents[] = $idSiswa;
+                    }
+                }
+            }
+
+            foreach (array_values(array_unique($forcedStudents)) as $sid) {
+                $pairs[] = ['id_jadwal' => $idJadwal, 'id_siswa' => $sid];
+            }
+
+            return $pairs;
+        }
+
+        if ($class === 'cbtnilai' && in_array($method, ['tandaikoreksi', 'simpankoreksi'], true)) {
+            $idJadwal = (int) ($_POST['jadwal'] ?? ($_POST['id_jadwal'] ?? 0));
+            $idSiswa = (int) ($_POST['siswa'] ?? ($_POST['id_siswa'] ?? 0));
+            if ($idJadwal > 0 && $idSiswa > 0) {
+                $pairs[] = ['id_jadwal' => $idJadwal, 'id_siswa' => $idSiswa];
+            }
+
+            return $pairs;
+        }
+
+        if ($class === 'cbtnilai' && $method === 'tandaisemua') {
+            $idJadwal = (int) ($_POST['id_jadwal'] ?? ($_POST['jadwal'] ?? 0));
+            $ids = $_POST['ids'] ?? [];
+            if ($idJadwal > 0 && is_array($ids)) {
+                foreach ($ids as $sid => $status) {
+                    $idSiswa = (int) $sid;
+                    if ($idSiswa > 0 && (string) $status !== '2') {
+                        $pairs[] = ['id_jadwal' => $idJadwal, 'id_siswa' => $idSiswa];
+                    }
+                }
+            }
+
+            return $pairs;
+        }
+
+        if ($class === 'cbtnilai' && $method === 'simpankoreksiessai') {
+            $idJadwal = (int) ($_POST['jadwal'] ?? ($_POST['id_jadwal'] ?? 0));
+            $nilaiList = json_decode((string) ($_POST['nilai'] ?? ''), true);
+            if (is_array($nilaiList)) {
+                foreach ($nilaiList as $item) {
+                    if (! is_array($item)) {
+                        continue;
+                    }
+                    $sid = (int) ($item['id_siswa'] ?? 0);
+                    $jid = (int) ($item['id_jadwal'] ?? $idJadwal);
+                    if ($jid > 0 && $sid > 0) {
+                        $pairs[] = ['id_jadwal' => $jid, 'id_siswa' => $sid];
+                    }
+                }
+            }
+
+            return $pairs;
+        }
+
+        return [];
+    }
+
+    /**
+     * @param array<int, string> $attemptIds
+     */
+    private function bestEffortFlushOutbox(object $CI, Integration_model $model, array $attemptIds): void
+    {
+        try {
+            if (! class_exists('Integration_client', false)) {
+                $clientPath = (defined('APPPATH') ? APPPATH : dirname(__DIR__) . DIRECTORY_SEPARATOR) . 'libraries' . DIRECTORY_SEPARATOR . 'Integration_client.php';
+                if (is_file($clientPath)) {
+                    require_once $clientPath;
+                }
+            }
+
+            if (! class_exists('Integration_client', false)) {
+                return;
+            }
+
+            $client = isset($CI->integration_client) && $CI->integration_client instanceof Integration_client
+                ? $CI->integration_client
+                : new Integration_client();
+
+            if (! method_exists($client, 'sendResult')) {
+                return;
+            }
+
+            foreach ($attemptIds as $attemptId) {
+                $dueRows = $model->getDueOutbox(10, $attemptId, false);
+                foreach ($dueRows as $row) {
+                    $payload = json_decode((string) ($row['payload_json'] ?? ''), true);
+                    if (! is_array($payload)) {
+                        continue;
+                    }
+                    $response = $client->sendResult($payload, 3);
+                    if (! empty($response['ok'])) {
+                        $model->markOutboxSent((int) $row['id']);
+                    } else {
+                        $model->markOutboxFailed(
+                            (int) $row['id'],
+                            (string) ($response['error'] ?? ('HTTP ' . ($response['status'] ?? 0))),
+                            (int) ($row['attempts'] ?? 0)
+                        );
+                    }
+                }
+            }
+        } catch (Throwable) {
+            // Keep outbox row pending/failed for CLI retry cron
+        }
+    }
+
+    /**
+     * @param array<int, string> $keys
+     * @return array<int, int>
+     */
+    private function extractIdsFromRequest(array $keys, $segmentFallback): array
+    {
+        $ids = [];
+        if ($segmentFallback !== null && is_numeric($segmentFallback) && (int) $segmentFallback > 0) {
+            $ids[] = (int) $segmentFallback;
+        }
+
+        foreach ($keys as $key) {
+            foreach ([$_POST[$key] ?? null, $_GET[$key] ?? null] as $raw) {
+                if ($raw === null || $raw === '') {
+                    continue;
+                }
+                if (is_array($raw)) {
+                    foreach ($raw as $k => $v) {
+                        $candidate = is_numeric($v) ? (int) $v : (is_numeric($k) ? (int) $k : 0);
+                        if ($candidate > 0) {
+                            $ids[] = $candidate;
+                        }
+                    }
+                } elseif (is_string($raw) && str_starts_with(trim($raw), '[')) {
+                    $decoded = json_decode($raw, true);
+                    if (is_array($decoded)) {
+                        foreach ($decoded as $v) {
+                            if (is_numeric($v) && (int) $v > 0) {
+                                $ids[] = (int) $v;
+                            }
+                        }
+                    }
+                } elseif (is_numeric($raw) && (int) $raw > 0) {
+                    $ids[] = (int) $raw;
+                }
+            }
+        }
+
+        return array_values(array_unique($ids));
+    }
+
+    /**
+     * @return array{0:string, 1:string, 2:array<int, string>}
+     */
+    private function resolvePreControllerRoute(): array
+    {
+        if ($this->testContext !== null) {
+            return [
+                strtolower((string) ($this->testContext['class'] ?? '')),
+                strtolower((string) ($this->testContext['method'] ?? 'index')),
+                $this->testContext['segments'] ?? [],
+            ];
+        }
+
+        $class = '';
+        $method = 'index';
+        $segments = [];
+
+        if (function_exists('load_class')) {
+            $RTR = &load_class('Router', 'core');
+            $URI = &load_class('URI', 'core');
+            $class = strtolower((string) ($RTR->class ?? ''));
+            $method = strtolower((string) ($RTR->method ?? 'index'));
+            if (is_object($URI) && method_exists($URI, 'segment_array')) {
+                $segments = $URI->segment_array();
+            }
+        }
+
+        return [$class, $method, $segments];
+    }
+
+    /**
+     * @return array{0:string, 1:string, 2:array<int, string>}
+     */
+    private function resolvePostControllerRoute(object $CI): array
+    {
+        if ($this->testContext !== null) {
+            return [
+                strtolower((string) ($this->testContext['class'] ?? '')),
+                strtolower((string) ($this->testContext['method'] ?? 'index')),
+                $this->testContext['segments'] ?? [],
+            ];
+        }
+
+        $class = isset($CI->router) ? strtolower((string) ($CI->router->class ?? '')) : '';
+        $method = isset($CI->router) ? strtolower((string) ($CI->router->method ?? 'index')) : 'index';
+        $segments = (isset($CI->uri) && method_exists($CI->uri, 'segment_array')) ? $CI->uri->segment_array() : [];
+
+        return [$class, $method, $segments];
+    }
+
+    private function resolveCiInstance(): ?object
+    {
+        if (isset($this->testContext['ci']) && is_object($this->testContext['ci'])) {
+            return $this->testContext['ci'];
+        }
+
+        if (function_exists('get_instance')) {
+            $ci = &get_instance();
+
+            return is_object($ci) ? $ci : null;
+        }
+
+        return null;
+    }
+
+    private function resolveCiIntegrationModel(object $CI): ?Integration_model
+    {
+        if ($this->testConnection !== null) {
+            return $this->makeIntegrationModel($this->testConnection);
+        }
+
+        if (isset($CI->integration_model) && $CI->integration_model instanceof Integration_model) {
+            return $CI->integration_model;
+        }
+
+        if (isset($CI->Integration_model) && $CI->Integration_model instanceof Integration_model) {
+            return $CI->Integration_model;
+        }
+
+        if (isset($CI->load) && method_exists($CI->load, 'model')) {
+            $CI->load->model('Integration_model');
+            if (isset($CI->Integration_model) && $CI->Integration_model instanceof Integration_model) {
+                return $CI->Integration_model;
+            }
+        }
+
+        return null;
+    }
+
+    private function makeIntegrationModel($connection): Integration_model
+    {
+        if (! class_exists('Integration_model', false)) {
+            $modelPath = (defined('APPPATH') ? APPPATH : dirname(__DIR__) . DIRECTORY_SEPARATOR) . 'models' . DIRECTORY_SEPARATOR . 'Integration_model.php';
+            require_once $modelPath;
+        }
+
+        return new Integration_model($connection);
+    }
+
+    private function openLightweightMysqli(): ?mysqli
+    {
+        $configPath = (defined('APPPATH') ? APPPATH : dirname(__DIR__) . DIRECTORY_SEPARATOR) . 'config' . DIRECTORY_SEPARATOR . 'database.php';
+        if (! is_file($configPath)) {
+            return null;
+        }
+
+        $db = [];
+        include $configPath;
+        $cfg = $db['default'] ?? null;
+        if (! is_array($cfg)) {
+            return null;
+        }
+
+        $host = (string) ($cfg['hostname'] ?? 'localhost');
+        $user = (string) ($cfg['username'] ?? '');
+        $pass = (string) ($cfg['password'] ?? '');
+        $name = (string) ($cfg['database'] ?? '');
+        $port = isset($cfg['port']) ? (int) $cfg['port'] : 3306;
+
+        mysqli_report(MYSQLI_REPORT_OFF);
+        $conn = @new mysqli($host, $user, $pass, $name, $port);
+        if ($conn->connect_errno !== 0) {
+            return null;
+        }
+
+        $conn->set_charset('utf8mb4');
+
+        return $conn;
+    }
+
+    private function abortForbidden(string $body, bool $json): bool
+    {
+        $this->lastResponse = [
+            'status' => 403,
+            'body' => $body,
+        ];
+
+        if ($this->testMode) {
+            return false;
+        }
+
+        if (! headers_sent()) {
+            http_response_code(403);
+            header('Cache-Control: private, no-store, max-age=0');
+            header($json ? 'Content-Type: application/json; charset=utf-8' : 'Content-Type: text/plain; charset=utf-8');
+        }
+
+        echo $body;
+        exit;
+    }
+}
