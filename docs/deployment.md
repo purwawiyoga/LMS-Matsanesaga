@@ -34,7 +34,7 @@ Dokumen ini menjadi acuan tunggal untuk pengembangan lokal dan deployment otomat
 Pasang **1 cron permanen** di Hostinger hPanel agar retry outbox hasil CBT ke Workspace dan pembersihan nonce anti-replay berjalan otomatis setiap 2 menit:
 
 ```sh
-*/2 * * * * cd /home/u728122759/domains/lms.mtsn1trenggalek.sch.id/public_html && /usr/bin/php8.2 scripts/integration_retry_outbox.php >> /dev/null 2>&1
+*/2 * * * * cd /home/u728122759/domains/lms.mtsn1trenggalek.sch.id/public_html && /opt/alt/php82/usr/bin/php scripts/integration_retry_outbox.php >> /dev/null 2>&1
 ```
 
 *(Sesuaikan path binary PHP 8.2 dan direktori root domain jika berbeda di hPanel.)*
@@ -94,7 +94,7 @@ Lakukan langkah berikut satu kali agar GitHub Actions (`.github/workflows/deploy
    - `HOSTINGER_DEPLOY_PATH`: `/home/u728122759/domains/lms.mtsn1trenggalek.sch.id/public_html`
 6. *(Opsional)* **Tambahkan GitHub Repository Variables** (*Settings → Secrets and variables → Actions → Variables*):
    - `HOSTINGER_PHP_VERSION`: versi PHP untuk CI/verifikasi di GitHub Actions (default: `8.2`)
-   - `HOSTINGER_PHP_BIN`: path binary PHP 8.2 CLI di Hostinger (default: `php`, direkomendasikan `/usr/bin/php8.2` agar konsisten dengan versi web)
+   - `HOSTINGER_PHP_BIN`: path binary PHP 8.2 CLI di Hostinger (default: `php`, terverifikasi `/opt/alt/php82/usr/bin/php` agar konsisten dengan versi web)
 7. **Pastikan `.env` Production Workspace (`mtsn1trenggalek.sch.id`) Mengarah ke Domain Ini:**
    ```dotenv
    GARUDACBT_BASE_URL=https://lms.mtsn1trenggalek.sch.id
