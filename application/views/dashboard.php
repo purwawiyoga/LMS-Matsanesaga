@@ -4,7 +4,14 @@
              style="height: 400px; background: url('<?= base_url('assets/img/wall2.png') ?>')">
         <div class="container-fluid pl-0 pr-0 pb-0 pt-4" style="background-color: rgba(255,255,255,0.7)">
             <div class="row m-0">
-                <?php foreach ($info_box as $info) : ?>
+                <?php
+                $hiddenInfoUrls = ['dataekstra', 'datajurusan', 'dataalumni', 'rapor', 'bukurapor', 'pengumuman'];
+                foreach ($info_box as $info) :
+                    $infoUrlKey = strtolower(trim((string) ($info->url ?? ''), '/'));
+                    if (in_array($infoUrlKey, $hiddenInfoUrls, true)) {
+                        continue;
+                    }
+                    ?>
                     <div class="col-md-2 col-3">
                         <div class="shadow small-box bg-<?= $info->box ?>">
                             <div class="inner">
@@ -256,7 +263,7 @@
                             </div>
                         </div>
                     </div>
-                    <div class="card card-light my-shadow mb-3">
+                    <div class="card card-light my-shadow mb-3 d-none">
                         <div class="card-header"><b>INFO/PENGUMUMAN</b></div>
                         <div class="card-body">
                             <div class="konten-pengumuman">

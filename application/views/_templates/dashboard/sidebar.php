@@ -51,15 +51,13 @@
                     'submenu': [
                         {'name':"Tahun Pelajaran", 'link':"datatahun", 'icon': 'far fa-calendar-check'},
                         {'name':"Mata Pelajaran", 'link':"datamapel", 'icon': 'fa fa-book'},
-                        {'name':"Jurusan", 'link':"datajurusan", 'icon': 'fa fa-flask'},
                         {'name':"Siswa", 'link':"datasiswa", 'icon': 'fa fa-users'},
                         {'name':"Kelas / Rombel", 'link':"datakelas", 'icon': 'fa fa-school'},
-                        {'name':"Ekstrakurikuler", 'link':"dataekstra", 'icon': 'fa fa-chess'},
                         {'name':"Guru", 'link':"dataguru", 'icon': 'fa fa-chalkboard-teacher'}
                     ]
                 },
                 {
-                    'name': 'Data E-Learning', 'icon': 'fas fa-chalkboard', 'cbt': '0',
+                    'name': 'Data E-Learning', 'icon': 'fas fa-chalkboard', 'cbt': '1',
                     'submenu': [
                         {'name': "Jadwal Pelajaran", 'link': "kelasjadwal", 'icon': 'fa fa-calendar-alt'},
                         {'name': "Materi", 'link': "kelasmateri/materi", 'icon': 'fa fa-pencil-ruler'},
@@ -82,20 +80,15 @@
                         {'name':"Token", 'link':"cbttoken", 'icon': 'fa fa-key'}
                     ]
                 },
-                {
-                    'name': 'Pengumuman', 'link': 'pengumuman', 'icon': 'fas fa-bullhorn', 'cbt': '1'
-                },
             ]
         },
         {
             'header': 'PELAKSANAAN', 'cbt': '1',
             'menu': [
                 {
-                    'name': 'Hasil E-Learning', 'icon': 'fas fa-microscope', 'cbt': '0',
+                    'name': 'Hasil E-Learning', 'icon': 'fas fa-microscope', 'cbt': '1',
                     'submenu': [
                         {'name': 'Nilai Harian', 'link':"kelasstatus", 'icon': 'far fa-clipboard'},
-                        {'name': 'Kehadiran Harian', 'link':"kelasabsensiharian", 'icon': 'fa fa-user-check'},
-                        {'name': 'Kehadiran Bulanan', 'link':"kelasabsensibulanan", 'icon': 'fa fa-tasks'},
                         {'name': 'Rekap Nilai', 'link':"kelasnilai", 'icon': 'fa fa-trophy'},
                     ]
                 },
@@ -112,31 +105,19 @@
             ]
         },
         {
-            'header': 'RAPOR', 'cbt': '1',
-            'menu': [
-                {'name': 'Setting Rapor', 'link': 'rapor', 'icon': 'fas fa-book', 'cbt': '1'},
-                {'name': 'Kumpulan Nilai Rapor', 'link': 'bukurapor', 'icon': 'fas fa-book', 'cbt': '0'},
-                {'name': 'Alumni', 'link': 'dataalumni', 'icon': 'fa fa-users', 'cbt': '0'},
-            ]
-        },
-        {
             'header': 'PENGATURAN',  'cbt': '1',
             'menu': [
                 {'name': 'Profile Sekolah', 'link': 'settings', 'icon': 'fas fa-university', 'cbt': '1',},
                 {
                     'name': 'User Management', 'icon': 'fa fa-users-cog', 'cbt': '1',
                     'submenu': [
-                        {'name': 'Administrator', 'link':"useradmin", 'icon': 'fas fa-cog'},
-                        {'name': 'Guru', 'link':"userguru", 'icon': 'fas fa-user-tie'},
-                        {'name': 'Siswa', 'link':"usersiswa", 'icon': 'fas fa-users'}
+                        {'name': 'Administrator', 'link':"useradmin", 'icon': 'fas fa-cog'}
                     ]
                 },
                 {
                     'name': 'Database', 'icon': 'fa fa-users-cog', 'cbt': '1',
                     'submenu': [
-                        {'name': 'Backup', 'link':"dbmanager", 'icon': 'fas fa-database'},
-                        {'name': 'Data Manager', 'link':"dbclear", 'icon': 'fas fa-database'},
-                        //{'name': 'Update', 'link':"update", 'icon': ''}
+                        {'name': 'Backup', 'link':"dbmanager", 'icon': 'fas fa-database'}
                     ]
                 },
             ]
