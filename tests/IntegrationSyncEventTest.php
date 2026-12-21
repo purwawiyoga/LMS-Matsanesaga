@@ -223,6 +223,13 @@ require_once APPPATH . 'controllers' . DIRECTORY_SEPARATOR . 'Integration_api.ph
     $nomor1 = $model->fetchOne('SELECT * FROM cbt_nomor_peserta WHERE id_siswa = ? AND id_tp = 1 AND id_smt = 1', [(int) $siswa1['id_siswa']]);
     garuda_test_assert($sesiSiswa1 !== null && $nomor1 !== null, 'cbt_sesi_siswa and cbt_nomor_peserta must be provisioned for synced students');
 
+    $kelasAgama = $model->fetchOne('SELECT jumlah_siswa FROM master_kelas WHERE id_tp = 1 AND id_smt = 1 AND nama_kelas = ?', ['7 AGAMA']);
+    $kelasAgamaList = ($kelasAgama !== null && is_string($kelasAgama['jumlah_siswa'])) ? @unserialize($kelasAgama['jumlah_siswa']) : false;
+    garuda_test_assert(
+        is_array($kelasAgamaList) && in_array(['id' => (string) $siswa1['id_siswa']], $kelasAgamaList, true),
+        'sync_event must populate master_kelas.jumlah_siswa with serialized student IDs'
+    );
+
     // Populate questions in cbt_soal and activate bank & schedule, then verify second sync_event NEVER overwrites them
     $model->insertRow('cbt_soal', [
         'bank_id' => $idBank,
@@ -370,6 +377,14 @@ require_once APPPATH . 'controllers' . DIRECTORY_SEPARATOR . 'Integration_api.ph
     garuda_test_assert($masterOk2['status'] === 200, 'Repeated sync_master must be idempotent');
     $bimaCount = $model->fetchOne('SELECT COUNT(*) AS cnt FROM master_siswa WHERE nisn = ?', ['0011223344']);
     garuda_test_assert((int) $bimaCount['cnt'] === 1, 'Repeated sync_master must not duplicate master_siswa rows');
+
+    $bimaRow = $model->fetchOne('SELECT id_siswa FROM master_siswa WHERE nisn = ?', ['0011223344']);
+    $kelas7B = $model->fetchOne('SELECT jumlah_siswa FROM master_kelas WHERE id_tp = 1 AND id_smt = 1 AND nama_kelas = ?', ['7B']);
+    $kelas7BList = ($kelas7B !== null && is_string($kelas7B['jumlah_siswa'])) ? @unserialize($kelas7B['jumlah_siswa']) : false;
+    garuda_test_assert(
+        $bimaRow !== null && is_array($kelas7BList) && in_array(['id' => (string) $bimaRow['id_siswa']], $kelas7BList, true),
+        'sync_master must populate master_kelas.jumlah_siswa with serialized student IDs'
+    );
 
     // Deactivate student 202 (missing from active_workspace_student_ids) without deleting master_siswa
     $masterDeact = $masterPayload;

@@ -56,10 +56,15 @@
                                         }
                                     }
                                     $oj = json_decode(json_encode($kelas->jumlah_siswa));
-                                    $jumlahSiswa = json_decode(json_encode(unserialize($oj ?? '')));
+                                    $rawJumlahSiswa = (is_string($oj) && $oj !== '') ? @unserialize($oj) : [];
+                                    $jumlahSiswa = is_array($rawJumlahSiswa) ? json_decode(json_encode($rawJumlahSiswa)) : [];
                                     $jjs = [];
-                                    foreach ($jumlahSiswa as $js) {
-                                        array_push($jjs, $js->id);
+                                    if (is_array($jumlahSiswa) || is_object($jumlahSiswa)) {
+                                        foreach ($jumlahSiswa as $js) {
+                                            if (is_object($js) && isset($js->id)) {
+                                                array_push($jjs, $js->id);
+                                            }
+                                        }
                                     }
 
                                     echo form_input(

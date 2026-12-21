@@ -553,8 +553,39 @@ class Integration_model extends CI_Model
             'kode_kelas' => $cleanCode,
             'jurusan_id' => 0,
             'level_id' => $levelId,
+            'guru_id' => 0,
+            'siswa_id' => 0,
+            'jumlah_siswa' => serialize([]),
             'set_siswa' => '0',
         ]);
+    }
+
+    /**
+     * Rebuild master_kelas.jumlah_siswa serialized array from kelas_siswa for the given classes.
+     *
+     * @param array<int, int> $kelasIds
+     */
+    private function refreshKelasJumlahSiswa(int $idTp, int $idSmt, array $kelasIds): void
+    {
+        foreach (array_values(array_unique($kelasIds)) as $idKelas) {
+            if ($idKelas <= 0) {
+                continue;
+            }
+            $rows = $this->fetchAll(
+                'SELECT id_siswa FROM kelas_siswa WHERE id_tp = ? AND id_smt = ? AND id_kelas = ? ORDER BY id_siswa ASC',
+                [$idTp, $idSmt, $idKelas]
+            );
+            $items = [];
+            foreach ($rows as $row) {
+                if (isset($row['id_siswa'])) {
+                    $items[] = ['id' => (string) $row['id_siswa']];
+                }
+            }
+            $this->execute(
+                'UPDATE master_kelas SET jumlah_siswa = ? WHERE id_kelas = ?',
+                [serialize($items), $idKelas]
+            );
+        }
     }
 
     private function resolveGroupId(string $groupName, string $description): int
@@ -1027,6 +1058,7 @@ class Integration_model extends CI_Model
             $syncedTeacherIds = array_values(array_unique($syncedTeacherIds));
 
             $syncedStudentIds = [];
+            $touchedKelasIds = $syncedClassIds;
             $conflicts = [];
             foreach ($studentsInput as $studentItem) {
                 if (! is_array($studentItem)) {
@@ -1038,6 +1070,7 @@ class Integration_model extends CI_Model
                     $groupLabel = 'UMUM';
                 }
                 $idKelas = $this->resolveOrCreateKelas($idTp, $idSmt, $groupLabel, $grade);
+                $touchedKelasIds[] = $idKelas;
                 try {
                     $res = $this->upsertStudent($studentItem, $idTp, $idSmt, $idKelas);
                     $syncedStudentIds[] = $res['id_siswa'];
@@ -1057,6 +1090,7 @@ class Integration_model extends CI_Model
                 }
             }
             $syncedStudentIds = array_values(array_unique($syncedStudentIds));
+            $this->refreshKelasJumlahSiswa($idTp, $idSmt, $touchedKelasIds);
 
             $deactivatedStudents = 0;
             if ($deactivateMissing && $activeWorkspaceIds !== null) {
@@ -1196,6 +1230,7 @@ class Integration_model extends CI_Model
 
             $studentIds = array_values(array_unique($studentIds));
             $kelasIds = array_values(array_unique($kelasIds));
+            $this->refreshKelasJumlahSiswa($idTp, $idSmt, $kelasIds);
             $grades = array_values(array_unique($grades));
             sort($grades);
 
