@@ -615,6 +615,32 @@ if (! function_exists('garuda_test_create_sqlite_db')) {
             created_at TEXT NOT NULL,
             UNIQUE(integration_key, nonce)
         );
+
+        CREATE TABLE level_guru (
+            id_level INTEGER PRIMARY KEY AUTOINCREMENT,
+            level TEXT NULL
+        );
+
+        CREATE TABLE jabatan_guru (
+            id_jabatan_guru TEXT PRIMARY KEY,
+            id_guru INTEGER NULL,
+            id_jabatan INTEGER NOT NULL,
+            id_kelas INTEGER NULL DEFAULT 0,
+            mapel_kelas TEXT NULL,
+            ekstra_kelas TEXT NULL,
+            id_tp INTEGER NOT NULL,
+            id_smt INTEGER NOT NULL
+        );
+
+        CREATE TABLE cbt_pengawas (
+            id_pengawas TEXT PRIMARY KEY,
+            id_jadwal TEXT NOT NULL,
+            id_tp INTEGER NOT NULL,
+            id_smt INTEGER NOT NULL,
+            id_ruang TEXT NOT NULL,
+            id_sesi TEXT NOT NULL,
+            id_guru TEXT NOT NULL
+        );
         SQL;
 
         $pdo->exec($schemaSql);
@@ -627,6 +653,7 @@ if (! function_exists('garuda_test_create_sqlite_db')) {
             $pdo->exec("INSERT INTO master_smt (id_smt, smt, nama_smt, active) VALUES (1, 'Ganjil', 'I (satu)', 1), (2, 'Genap', 'II (dua)', 0)");
             $pdo->exec("INSERT INTO cbt_ruang (id_ruang, nama_ruang, kode_ruang) VALUES (1, 'Ruang 1', 'R1')");
             $pdo->exec("INSERT INTO cbt_sesi (id_sesi, nama_sesi, kode_sesi, waktu_mulai, waktu_akhir, aktif) VALUES (1, 'Sesi 1', 'S1', '07:00:00', '17:00:00', 1)");
+            $pdo->exec("INSERT INTO level_guru (id_level, level) VALUES (1, 'Kepala Sekolah'), (2, 'Wakil Kepala Sekolah'), (3, 'Bimbingan Konseling'), (4, 'Walikelas'), (5, 'Guru')");
         }
 
         return $pdo;

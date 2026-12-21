@@ -1086,12 +1086,15 @@ class Integration_model extends CI_Model
             $syncedSubjectIds = array_values(array_unique($syncedSubjectIds));
 
             $syncedTeacherIds = [];
+            $syncedTeacherAssignments = 0;
             foreach ($teachersInput as $teacherItem) {
                 if (! is_array($teacherItem)) {
                     continue;
                 }
                 $res = $this->upsertTeacher($teacherItem);
                 $syncedTeacherIds[] = $res['id_guru'];
+                $this->syncTeacherAssignment($res['id_guru'], $idTp, $idSmt, $teacherItem);
+                $syncedTeacherAssignments++;
             }
             $syncedTeacherIds = array_values(array_unique($syncedTeacherIds));
 
@@ -1164,6 +1167,7 @@ class Integration_model extends CI_Model
                 'synced_classes' => count($syncedClassIds),
                 'synced_subjects' => count($syncedSubjectIds),
                 'synced_teachers' => count($syncedTeacherIds),
+                'synced_teacher_assignments' => $syncedTeacherAssignments,
                 'synced_students' => count($syncedStudentIds),
                 'deactivated_students' => $deactivatedStudents,
                 'conflicts' => $conflicts,
@@ -1231,7 +1235,8 @@ class Integration_model extends CI_Model
             $idSmt,
             $eventMeta,
             $teachersInput,
-            $participantsInput
+            $participantsInput,
+            $payload
         ): array {
             $idJenis = $this->resolveOrCreateJenis($examType);
             $idMapel = $this->resolveOrCreateMapel(
@@ -1250,6 +1255,7 @@ class Integration_model extends CI_Model
             $teacherIds = array_values(array_unique($teacherIds));
 
             $studentIds = [];
+            $workspaceStudentMap = [];
             $kelasIds = [];
             $grades = [];
 
@@ -1265,6 +1271,10 @@ class Integration_model extends CI_Model
 
                 $studentRes = $this->upsertStudent($participantItem, $idTp, $idSmt, $idKelas);
                 $studentIds[] = $studentRes['id_siswa'];
+                $wpId = trim((string) ($participantItem['workspace_participant_id'] ?? ''));
+                if ($wpId !== '') {
+                    $workspaceStudentMap[$wpId] = (int) $studentRes['id_siswa'];
+                }
             }
 
             $studentIds = array_values(array_unique($studentIds));
@@ -1370,6 +1380,78 @@ class Integration_model extends CI_Model
                 [(string) $idTp, (string) $idSmt, $idJenis, substr($examDate, 0, 20), substr($examDate, 0, 20), $duration, $requireToken, $idJadwal]
             );
 
+            $roomAssignments = is_array($payload['room_assignments'] ?? null) ? $payload['room_assignments'] : [];
+            $syncedRoomIds = [];
+            $syncedProctorRows = 0;
+            foreach ($roomAssignments as $roomItem) {
+                if (! is_array($roomItem)) {
+                    continue;
+                }
+                $roomName = trim((string) ($roomItem['room_name'] ?? ''));
+                if ($roomName === '') {
+                    continue;
+                }
+                $roomCode = isset($roomItem['room_code']) && trim((string) $roomItem['room_code']) !== ''
+                    ? trim((string) $roomItem['room_code'])
+                    : null;
+                $sessionCode = isset($roomItem['session_code']) && trim((string) $roomItem['session_code']) !== ''
+                    ? trim((string) $roomItem['session_code'])
+                    : null;
+
+                $idRuang = $this->resolveOrCreateCbtRuang($roomName, $roomCode);
+                $idSesi = $this->resolveOrCreateCbtSesi($sessionCode);
+                $syncedRoomIds[] = $idRuang;
+
+                $seatedIds = is_array($roomItem['student_workspace_ids'] ?? null) ? $roomItem['student_workspace_ids'] : [];
+                foreach ($seatedIds as $seatedWpId) {
+                    $wpKey = trim((string) $seatedWpId);
+                    if ($wpKey === '' || ! isset($workspaceStudentMap[$wpKey])) {
+                        continue;
+                    }
+                    $this->execute(
+                        'UPDATE cbt_sesi_siswa SET ruang_id = ?, sesi_id = ?, tp_id = ?, smt_id = ? WHERE siswa_id = ?',
+                        [$idRuang, $idSesi, $idTp, $idSmt, $workspaceStudentMap[$wpKey]]
+                    );
+                }
+
+                $proctorGuruIds = [];
+                $proctorsInput = is_array($roomItem['proctors'] ?? null) ? $roomItem['proctors'] : [];
+                foreach ($proctorsInput as $proctorItem) {
+                    if (! is_array($proctorItem)) {
+                        continue;
+                    }
+                    $pRes = $this->upsertTeacher($proctorItem);
+                    $proctorGuruIds[] = (int) $pRes['id_guru'];
+                }
+                $proctorGuruIds = array_values(array_unique($proctorGuruIds));
+                if ($proctorGuruIds !== []) {
+                    $idPengawas = (string) ($idTp . $idSmt . $idJadwal . $idRuang . $idSesi);
+                    $guruCsv = substr(implode(',', array_map('strval', $proctorGuruIds)), 0, 50);
+                    $existingPengawas = $this->fetchOne(
+                        'SELECT id_pengawas FROM cbt_pengawas WHERE id_pengawas = ? LIMIT 1',
+                        [$idPengawas]
+                    );
+                    if ($existingPengawas !== null) {
+                        $this->execute(
+                            'UPDATE cbt_pengawas SET id_guru = ? WHERE id_pengawas = ?',
+                            [$guruCsv, $idPengawas]
+                        );
+                    } else {
+                        $this->insertRow('cbt_pengawas', [
+                            'id_pengawas' => $idPengawas,
+                            'id_jadwal' => (string) $idJadwal,
+                            'id_tp' => $idTp,
+                            'id_smt' => $idSmt,
+                            'id_ruang' => (string) $idRuang,
+                            'id_sesi' => (string) $idSesi,
+                            'id_guru' => $guruCsv,
+                        ]);
+                    }
+                    $syncedProctorRows++;
+                }
+            }
+            $syncedRoomIds = array_values(array_unique($syncedRoomIds));
+
             $startsAtStr = $this->combineDateTime($examDate, (string) ($eventMeta['starts_at'] ?? '00:00:00'));
             $endsAtStr = $this->combineDateTime($examDate, (string) ($eventMeta['ends_at'] ?? '23:59:59'));
             $now = $this->nowString();
@@ -1429,11 +1511,249 @@ class Integration_model extends CI_Model
                 'active_term' => $activeTerm,
                 'synced_teachers' => count($teacherIds),
                 'synced_students' => count($studentIds),
+                'synced_rooms' => count($syncedRoomIds),
+                'synced_proctors' => $syncedProctorRows,
                 'revoked_teachers' => $revokedTeachers,
                 'revoked_students' => $revokedStudents,
                 'conflicts' => [],
             ];
         });
+    }
+
+    private function resolveLevelGuruId(?string $positionCode, ?string $positionLabel): int
+    {
+        $code = strtolower(trim((string) $positionCode));
+        $label = trim((string) $positionLabel);
+
+        if (in_array($code, ['kepala_madrasah', 'kepala_sekolah'], true)) {
+            $row = $this->fetchOne("SELECT id_level FROM level_guru WHERE id_level = 1 OR LOWER(level) = 'kepala sekolah' ORDER BY id_level ASC LIMIT 1");
+            if ($row !== null) {
+                return (int) $row['id_level'];
+            }
+
+            return $this->insertRow('level_guru', ['level' => 'Kepala Sekolah']);
+        }
+
+        if (in_array($code, ['wakil_kepala_madrasah', 'wakil_kepala_sekolah'], true)) {
+            $row = $this->fetchOne("SELECT id_level FROM level_guru WHERE id_level = 2 OR LOWER(level) = 'wakil kepala sekolah' ORDER BY id_level ASC LIMIT 1");
+            if ($row !== null) {
+                return (int) $row['id_level'];
+            }
+
+            return $this->insertRow('level_guru', ['level' => 'Wakil Kepala Sekolah']);
+        }
+
+        if (in_array($code, ['bimbingan_konseling', 'bk'], true)) {
+            $row = $this->fetchOne("SELECT id_level FROM level_guru WHERE id_level = 3 OR LOWER(level) = 'bimbingan konseling' ORDER BY id_level ASC LIMIT 1");
+            if ($row !== null) {
+                return (int) $row['id_level'];
+            }
+
+            return $this->insertRow('level_guru', ['level' => 'Bimbingan Konseling']);
+        }
+
+        if (in_array($code, ['wali_kelas', 'walikelas'], true)) {
+            $row = $this->fetchOne("SELECT id_level FROM level_guru WHERE id_level = 4 OR LOWER(level) IN ('walikelas', 'wali kelas') ORDER BY id_level ASC LIMIT 1");
+            if ($row !== null) {
+                return (int) $row['id_level'];
+            }
+
+            return $this->insertRow('level_guru', ['level' => 'Walikelas']);
+        }
+
+        if (($code === '' || $code === 'guru') && ($label === '' || strtolower($label) === 'guru')) {
+            $row = $this->fetchOne("SELECT id_level FROM level_guru WHERE id_level = 5 OR LOWER(level) = 'guru' ORDER BY id_level ASC LIMIT 1");
+            if ($row !== null) {
+                return (int) $row['id_level'];
+            }
+
+            return $this->insertRow('level_guru', ['level' => 'Guru']);
+        }
+
+        $effectiveLabel = $label !== '' ? substr($label, 0, 50) : substr(ucwords(str_replace('_', ' ', $code)), 0, 50);
+        $existing = $this->fetchOne('SELECT id_level FROM level_guru WHERE LOWER(level) = ? LIMIT 1', [strtolower($effectiveLabel)]);
+        if ($existing !== null) {
+            return (int) $existing['id_level'];
+        }
+
+        return $this->insertRow('level_guru', ['level' => $effectiveLabel]);
+    }
+
+    /**
+     * @param array<string, mixed> $teacherData
+     */
+    private function syncTeacherAssignment(int $idGuru, int $idTp, int $idSmt, array $teacherData): void
+    {
+        $idJabatan = $this->resolveLevelGuruId(
+            isset($teacherData['position_code']) ? (string) $teacherData['position_code'] : null,
+            isset($teacherData['position_label']) ? (string) $teacherData['position_label'] : null
+        );
+
+        $idKelasWali = 0;
+        $homeroomLabel = trim((string) ($teacherData['homeroom_class_label'] ?? ''));
+        if ($homeroomLabel !== '') {
+            $homeroomGrade = max(1, (int) ($teacherData['homeroom_class_grade'] ?? 7));
+            $idKelasWali = $this->resolveOrCreateKelas($idTp, $idSmt, $homeroomLabel, $homeroomGrade);
+        }
+
+        $mapelKelas = [];
+        $assignments = is_array($teacherData['teaching_assignments'] ?? null) ? $teacherData['teaching_assignments'] : [];
+        foreach ($assignments as $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+            $subjectName = trim((string) ($item['subject_name'] ?? ''));
+            if ($subjectName === '') {
+                continue;
+            }
+            $subjectCode = isset($item['subject_code']) && trim((string) $item['subject_code']) !== ''
+                ? trim((string) $item['subject_code'])
+                : null;
+            $idMapel = $this->resolveOrCreateMapel($subjectName, $subjectCode);
+
+            $kelasMapel = [];
+            $seenKelas = [];
+            $classes = is_array($item['classes'] ?? null) ? $item['classes'] : [];
+            foreach ($classes as $cls) {
+                if (! is_array($cls)) {
+                    continue;
+                }
+                $groupLabel = trim((string) ($cls['group_label'] ?? ''));
+                if ($groupLabel === '') {
+                    continue;
+                }
+                $grade = max(1, (int) ($cls['grade'] ?? 7));
+                $idKls = $this->resolveOrCreateKelas($idTp, $idSmt, $groupLabel, $grade);
+                if (! isset($seenKelas[$idKls])) {
+                    $seenKelas[$idKls] = true;
+                    $kelasMapel[] = ['kelas' => (string) $idKls];
+                }
+            }
+
+            $mapelKelas[] = [
+                'id_mapel' => (string) $idMapel,
+                'nama_mapel' => substr($subjectName, 0, 50),
+                'kelas_mapel' => $kelasMapel,
+            ];
+        }
+
+        $idJabatanGuru = (string) ($idGuru . $idTp . $idSmt);
+        $existing = $this->fetchOne(
+            'SELECT id_jabatan_guru FROM jabatan_guru WHERE id_jabatan_guru = ? LIMIT 1',
+            [$idJabatanGuru]
+        );
+        if ($existing === null) {
+            $existing = $this->fetchOne(
+                'SELECT id_jabatan_guru FROM jabatan_guru WHERE id_guru = ? AND id_tp = ? AND id_smt = ? LIMIT 1',
+                [$idGuru, $idTp, $idSmt]
+            );
+        }
+
+        $serializedMapel = serialize($mapelKelas);
+        $serializedEkstra = serialize([]);
+
+        if ($existing !== null) {
+            $this->execute(
+                'UPDATE jabatan_guru SET id_guru = ?, id_jabatan = ?, id_kelas = ?, mapel_kelas = ?, ekstra_kelas = ?, id_tp = ?, id_smt = ? WHERE id_jabatan_guru = ?',
+                [$idGuru, $idJabatan, $idKelasWali, $serializedMapel, $serializedEkstra, $idTp, $idSmt, (string) $existing['id_jabatan_guru']]
+            );
+        } else {
+            $this->insertRow('jabatan_guru', [
+                'id_jabatan_guru' => $idJabatanGuru,
+                'id_guru' => $idGuru,
+                'id_jabatan' => $idJabatan,
+                'id_kelas' => $idKelasWali,
+                'mapel_kelas' => $serializedMapel,
+                'ekstra_kelas' => $serializedEkstra,
+                'id_tp' => $idTp,
+                'id_smt' => $idSmt,
+            ]);
+        }
+
+        if ($idKelasWali > 0) {
+            $this->execute(
+                'UPDATE master_kelas SET guru_id = 0 WHERE id_tp = ? AND id_smt = ? AND guru_id = ? AND id_kelas <> ?',
+                [$idTp, $idSmt, $idGuru, $idKelasWali]
+            );
+            $this->execute(
+                'UPDATE master_kelas SET guru_id = ? WHERE id_kelas = ?',
+                [$idGuru, $idKelasWali]
+            );
+        } else {
+            $this->execute(
+                'UPDATE master_kelas SET guru_id = 0 WHERE id_tp = ? AND id_smt = ? AND guru_id = ?',
+                [$idTp, $idSmt, $idGuru]
+            );
+        }
+    }
+
+    private function resolveOrCreateCbtRuang(string $roomName, ?string $roomCode = null): int
+    {
+        $cleanName = substr(trim($roomName) !== '' ? trim($roomName) : 'Ruang 1', 0, 50);
+        $cleanCode = $roomCode !== null ? trim($roomCode) : '';
+
+        $row = $this->fetchOne(
+            'SELECT id_ruang FROM cbt_ruang WHERE LOWER(nama_ruang) = ? LIMIT 1',
+            [strtolower($cleanName)]
+        );
+        if ($row !== null) {
+            return (int) $row['id_ruang'];
+        }
+
+        if ($cleanCode !== '') {
+            $byCode = $this->fetchOne(
+                'SELECT id_ruang FROM cbt_ruang WHERE LOWER(kode_ruang) = ? LIMIT 1',
+                [strtolower($cleanCode)]
+            );
+            if ($byCode !== null) {
+                return (int) $byCode['id_ruang'];
+            }
+        }
+
+        if ($cleanCode === '') {
+            if (preg_match('/^ruang\s*(\d+)$/i', $cleanName, $matches) === 1) {
+                $cleanCode = 'R' . $matches[1];
+            } else {
+                $cleanCode = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $cleanName) ?: 'RG', 0, 10));
+            }
+        }
+
+        return $this->insertRow('cbt_ruang', [
+            'nama_ruang' => $cleanName,
+            'kode_ruang' => substr($cleanCode, 0, 10),
+        ]);
+    }
+
+    private function resolveOrCreateCbtSesi(?string $sessionCode = null): int
+    {
+        $cleanCode = $sessionCode !== null ? trim($sessionCode) : '';
+        if ($cleanCode !== '') {
+            $row = $this->fetchOne(
+                'SELECT id_sesi FROM cbt_sesi WHERE LOWER(kode_sesi) = ? LIMIT 1',
+                [strtolower($cleanCode)]
+            );
+            if ($row !== null) {
+                return (int) $row['id_sesi'];
+            }
+        }
+
+        $active = $this->fetchOne('SELECT id_sesi FROM cbt_sesi WHERE aktif = 1 ORDER BY id_sesi ASC LIMIT 1');
+        if ($active !== null) {
+            return (int) $active['id_sesi'];
+        }
+
+        $any = $this->fetchOne('SELECT id_sesi FROM cbt_sesi ORDER BY id_sesi ASC LIMIT 1');
+        if ($any !== null) {
+            return (int) $any['id_sesi'];
+        }
+
+        return $this->insertRow('cbt_sesi', [
+            'nama_sesi' => 'Sesi 1',
+            'kode_sesi' => 'S1',
+            'waktu_mulai' => '07:00:00',
+            'waktu_akhir' => '17:00:00',
+            'aktif' => 1,
+        ]);
     }
 
     private function combineDateTime(string $date, string $time): ?string

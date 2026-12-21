@@ -330,7 +330,25 @@ require_once APPPATH . 'controllers' . DIRECTORY_SEPARATOR . 'Integration_api.ph
             ['name' => 'IPA Terpadu', 'code' => 'IPA'],
         ],
         'teachers' => [
-            ['workspace_user_id' => 21, 'nip_nik' => '198801012015011009', 'name' => 'Siti Aminah'],
+            [
+                'workspace_user_id' => 21,
+                'nip_nik' => '198801012015011009',
+                'name' => 'Siti Aminah',
+                'position_code' => 'wali_kelas',
+                'position_label' => 'Wali Kelas',
+                'homeroom_class_label' => '7B',
+                'homeroom_class_grade' => 7,
+                'teaching_assignments' => [
+                    [
+                        'subject_name' => 'Bahasa Indonesia',
+                        'subject_code' => 'BIN',
+                        'classes' => [
+                            ['group_label' => '7B', 'grade' => 7],
+                            ['group_label' => '8A', 'grade' => 8],
+                        ],
+                    ],
+                ],
+            ],
         ],
         'students' => [
             [
@@ -431,6 +449,80 @@ require_once APPPATH . 'controllers' . DIRECTORY_SEPARATOR . 'Integration_api.ph
     garuda_test_assert(
         $citraBukuInduk !== null && (int) $citraBukuInduk['status'] === 4,
         'Deactivated student must have buku_induk.status updated to 4 while preserving master_siswa row'
+    );
+
+    // Verify jabatan_guru and master_kelas.guru_id synced from sync_master
+    $sitiGuru = $model->fetchOne('SELECT id_guru FROM master_guru WHERE nip = ?', ['198801012015011009']);
+    garuda_test_assert($sitiGuru !== null, 'Teacher Siti Aminah must exist in master_guru');
+    $sitiJabatan = $model->fetchOne(
+        'SELECT * FROM jabatan_guru WHERE id_jabatan_guru = ?',
+        [((int) $sitiGuru['id_guru']) . '11']
+    );
+    $kelas7BAfter = $model->fetchOne('SELECT id_kelas, guru_id FROM master_kelas WHERE id_tp = 1 AND id_smt = 1 AND nama_kelas = ?', ['7B']);
+    $kelas8AAfter = $model->fetchOne('SELECT id_kelas FROM master_kelas WHERE id_tp = 1 AND id_smt = 1 AND nama_kelas = ?', ['8A']);
+    garuda_test_assert(
+        $sitiJabatan !== null
+        && (int) $sitiJabatan['id_jabatan'] === 4
+        && (int) $sitiJabatan['id_kelas'] === (int) $kelas7BAfter['id_kelas'],
+        'sync_master must populate jabatan_guru with Walikelas id_jabatan=4 and homeroom id_kelas'
+    );
+    garuda_test_assert(
+        (int) $kelas7BAfter['guru_id'] === (int) $sitiGuru['id_guru'],
+        'sync_master must update master_kelas.guru_id for the homeroom teacher'
+    );
+    $decodedMapelKelas = @unserialize((string) $sitiJabatan['mapel_kelas']);
+    garuda_test_assert(
+        is_array($decodedMapelKelas)
+        && count($decodedMapelKelas) === 1
+        && ($decodedMapelKelas[0]['nama_mapel'] ?? '') === 'Bahasa Indonesia'
+        && in_array(['kelas' => (string) $kelas7BAfter['id_kelas']], $decodedMapelKelas[0]['kelas_mapel'] ?? [], true)
+        && in_array(['kelas' => (string) $kelas8AAfter['id_kelas']], $decodedMapelKelas[0]['kelas_mapel'] ?? [], true),
+        'sync_master must serialize mapel_kelas teaching assignments with string class IDs'
+    );
+
+    // 8. Room & proctor sync via sync_event room_assignments without expanding allowed_teacher_ids
+    $roomSyncPayload = $syncPayloadRevoke;
+    $roomSyncPayload['room_assignments'] = [
+        [
+            'room_name' => 'Ruang 9',
+            'room_code' => 'R9',
+            'session_code' => 'S1',
+            'proctors' => [
+                [
+                    'workspace_user_id' => 99,
+                    'nip_nik' => '199001012020011099',
+                    'name' => 'Pengawas Ruang Sembilan',
+                ],
+            ],
+            'student_workspace_ids' => ['101'],
+        ],
+    ];
+    $roomSyncResp = $callApi('POST', '/integration_api/sync_event', $roomSyncPayload);
+    garuda_test_assert(
+        $roomSyncResp['status'] === 200
+        && (int) ($roomSyncResp['json']['synced_rooms'] ?? 0) === 1
+        && (int) ($roomSyncResp['json']['synced_proctors'] ?? 0) === 1,
+        'sync_event must process room_assignments and report synced_rooms and synced_proctors'
+    );
+    $ruang9 = $model->fetchOne('SELECT id_ruang FROM cbt_ruang WHERE nama_ruang = ?', ['Ruang 9']);
+    $proctorGuru = $model->fetchOne('SELECT id_guru FROM master_guru WHERE nip = ?', ['199001012020011099']);
+    garuda_test_assert($ruang9 !== null && $proctorGuru !== null, 'Ruang 9 and proctor teacher must be provisioned');
+    $expectedPengawasId = '11' . $idJadwal . (int) $ruang9['id_ruang'] . '1';
+    $pengawasRow = $model->fetchOne('SELECT * FROM cbt_pengawas WHERE id_pengawas = ?', [$expectedPengawasId]);
+    garuda_test_assert(
+        $pengawasRow !== null && (string) $pengawasRow['id_guru'] === (string) $proctorGuru['id_guru'],
+        'cbt_pengawas row must use id_pengawas={tp}{smt}{jadwal}{ruang}{sesi} and store proctor id_guru'
+    );
+    $sesiSiswaUpdated = $model->fetchOne('SELECT ruang_id, sesi_id FROM cbt_sesi_siswa WHERE siswa_id = ?', [(int) $siswa1['id_siswa']]);
+    garuda_test_assert(
+        $sesiSiswaUpdated !== null && (int) $sesiSiswaUpdated['ruang_id'] === (int) $ruang9['id_ruang'],
+        'Seated student cbt_sesi_siswa.ruang_id must be updated to Ruang 9'
+    );
+    $eventAfterProctor = $model->getExamEventByWorkspace('exam_schedule', '42');
+    $allowedTeachersAfter = json_decode((string) ($eventAfterProctor['allowed_teacher_ids'] ?? '[]'), true);
+    garuda_test_assert(
+        is_array($allowedTeachersAfter) && ! in_array((int) $proctorGuru['id_guru'], $allowedTeachersAfter, true),
+        'Exam proctor must NOT be added to allowed_teacher_ids bank-editor scope'
     );
 
     echo "[PASS] IntegrationSyncEventTest\n";
