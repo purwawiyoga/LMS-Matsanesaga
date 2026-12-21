@@ -5,18 +5,22 @@ if (PHP_SAPI !== 'cli' && ! defined('BASEPATH')) {
 }
 
 if (! class_exists('CI_Controller', false)) {
-    class CI_Controller
-    {
-        /** @var mixed */
-        public $load;
-        /** @var mixed */
-        public $db;
-        /** @var mixed */
-        public $config;
-        /** @var mixed */
-        public $input;
-        /** @var mixed */
-        public $output;
+    if (defined('BASEPATH') && is_file(BASEPATH . 'core/Controller.php')) {
+        require_once BASEPATH . 'core/Controller.php';
+    } else {
+        class CI_Controller
+        {
+            /** @var mixed */
+            public $load;
+            /** @var mixed */
+            public $db;
+            /** @var mixed */
+            public $config;
+            /** @var mixed */
+            public $input;
+            /** @var mixed */
+            public $output;
+        }
     }
 }
 

@@ -145,7 +145,23 @@
                             infobox.addClass('info-box align-items-center justify-content-center bg-gradient-danger').text(data.failed);
                         }
                     }
+                },
+            error: function(xhr){
+                infobox.removeAttr('class').text('');
+                btnsubmit.removeAttr('disabled').val('Login');
+                let message = 'Terjadi kesalahan saat menghubungi server. Silakan coba lagi.';
+                if (xhr.responseJSON && xhr.responseJSON.failed) {
+                    message = xhr.responseJSON.failed;
+                } else if (xhr.responseText) {
+                    try {
+                        const parsed = JSON.parse(xhr.responseText);
+                        if (parsed && parsed.failed) {
+                            message = parsed.failed;
+                        }
+                    } catch (err) {}
                 }
+                infobox.addClass('info-box align-items-center justify-content-center bg-gradient-danger').text(message);
+            }
             });
         });
 

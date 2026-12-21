@@ -312,7 +312,7 @@ require_once __DIR__ . '/bootstrap.php';
             $this->backingDb = $backingDb;
         }
 
-        public function __get(string $key)
+        public function __get($key)
         {
             if ($key === 'db') {
                 return $this->backingDb;

@@ -3,8 +3,12 @@
 defined('BASEPATH') || define('INTEGRATION_MODEL_STANDALONE', true);
 
 if (! class_exists('CI_Model', false)) {
-    class CI_Model
-    {
+    if (defined('BASEPATH') && is_file(BASEPATH . 'core/Model.php')) {
+        require_once BASEPATH . 'core/Model.php';
+    } else {
+        class CI_Model
+        {
+        }
     }
 }
 

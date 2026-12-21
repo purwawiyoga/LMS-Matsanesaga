@@ -527,5 +527,30 @@ require_once APPPATH . 'controllers' . DIRECTORY_SEPARATOR . 'Sso.php';
     $hooks->setTestContext($pdo, ['ci' => $ciStudent, 'class' => 'cbtbanksoal', 'method' => 'index', 'segments' => []]);
     garuda_test_assert($hooks->post_controller_constructor() === false && $hooks->getLastResponse()['status'] === 403, 'Student must be blocked from non-siswa controller');
 
+    // 5. Regression: pre_controller loading Integration_model must load real CI_Model with __get()
+    $sysPath = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'system' . DIRECTORY_SEPARATOR;
+    $modelPath = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'application' . DIRECTORY_SEPARATOR . 'models' . DIRECTORY_SEPARATOR . 'Integration_model.php';
+    $probeFile = tempnam(sys_get_temp_dir(), 'gcbt_ci_model_');
+    garuda_test_assert($probeFile !== false, 'Failed to allocate temp file for CI_Model probe');
+    file_put_contents(
+        $probeFile,
+        sprintf(
+            "<?php\ndefine('BASEPATH', %s);\nrequire %s;\necho method_exists('CI_Model', '__get') ? 'REAL_CI_MODEL' : 'STUB_CI_MODEL';\n",
+            var_export($sysPath, true),
+            var_export($modelPath, true)
+        )
+    );
+    $probeOut = [];
+    $probeExit = 0;
+    try {
+        exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($probeFile), $probeOut, $probeExit);
+    } finally {
+        @unlink($probeFile);
+    }
+    garuda_test_assert(
+        $probeExit === 0 && trim(implode("\n", $probeOut)) === 'REAL_CI_MODEL',
+        'Integration_model.php must load system/core/Model.php when BASEPATH is defined so Ion_auth_model::__get works'
+    );
+
     echo "[PASS] SsoAndGuardsTest\n";
 })();
