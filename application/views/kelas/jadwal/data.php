@@ -37,6 +37,10 @@ if (isset($jadwal_kbm)) {
                     </div>
                 </div>
                 <div class="card-body">
+                    <div class="alert alert-default-info align-content-center" role="alert">
+                        <i class="fas fa-info-circle mr-1"></i>
+                        Jadwal pelajaran kelas dan guru mapel dikelola di <b>Workspace (Panel Kurikulum &rarr; Penjadwalan Pelajaran)</b> lalu disinkronkan otomatis ke LMS ini.
+                    </div>
                     <div class="col">
                         Pilih Kelas:
                         <br>

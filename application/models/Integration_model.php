@@ -1020,6 +1020,7 @@ class Integration_model extends CI_Model
         $subjectsInput = is_array($payload['subjects'] ?? null) ? $payload['subjects'] : [];
         $teachersInput = is_array($payload['teachers'] ?? null) ? $payload['teachers'] : [];
         $studentsInput = is_array($payload['students'] ?? null) ? $payload['students'] : [];
+        $timetablesInput = is_array($payload['timetables'] ?? null) ? $payload['timetables'] : [];
         $deactivateMissing = ! empty($payload['deactivate_missing_students']);
         $activeWorkspaceIds = is_array($payload['active_workspace_student_ids'] ?? null)
             ? array_values(array_unique(array_filter(array_map(
@@ -1051,6 +1052,7 @@ class Integration_model extends CI_Model
             $subjectsInput,
             $teachersInput,
             $studentsInput,
+            $timetablesInput,
             $deactivateMissing,
             $activeWorkspaceIds,
             $now
@@ -1161,6 +1163,20 @@ class Integration_model extends CI_Model
                 }
             }
 
+            $syncedTimetables = 0;
+            $syncedTimetableSlots = 0;
+            foreach ($timetablesInput as $timetableItem) {
+                if (! is_array($timetableItem)) {
+                    continue;
+                }
+                $groupLabel = trim((string) ($timetableItem['group_label'] ?? ''));
+                if ($groupLabel === '') {
+                    continue;
+                }
+                $syncedTimetableSlots += $this->syncClassTimetable($idTp, $idSmt, $timetableItem);
+                $syncedTimetables++;
+            }
+
             return [
                 'status' => 'ok',
                 'active_term' => $activeTerm,
@@ -1169,6 +1185,8 @@ class Integration_model extends CI_Model
                 'synced_teachers' => count($syncedTeacherIds),
                 'synced_teacher_assignments' => $syncedTeacherAssignments,
                 'synced_students' => count($syncedStudentIds),
+                'synced_timetables' => $syncedTimetables,
+                'synced_timetable_slots' => $syncedTimetableSlots,
                 'deactivated_students' => $deactivatedStudents,
                 'conflicts' => $conflicts,
             ];
@@ -1685,6 +1703,117 @@ class Integration_model extends CI_Model
                 [$idTp, $idSmt, $idGuru]
             );
         }
+    }
+
+    /**
+     * @param array<string, mixed> $timetableItem
+     */
+    private function syncClassTimetable(int $idTp, int $idSmt, array $timetableItem): int
+    {
+        $groupLabel = trim((string) ($timetableItem['group_label'] ?? ''));
+        if ($groupLabel === '') {
+            return 0;
+        }
+        $grade = max(1, (int) ($timetableItem['grade'] ?? 7));
+        $idKelas = $this->resolveOrCreateKelas($idTp, $idSmt, $groupLabel, $grade);
+
+        $jamMulaiRaw = substr(trim((string) ($timetableItem['kbm_jam_mulai'] ?? '07:00')), 0, 5);
+        $jamMulai = preg_match('/^\d{2}:\d{2}$/', $jamMulaiRaw) === 1 ? $jamMulaiRaw : '07:00';
+        $jamPel = max(10, (int) ($timetableItem['kbm_jam_pel'] ?? 40));
+        $jmlMapelHari = max(1, (int) ($timetableItem['kbm_jml_mapel_hari'] ?? 8));
+
+        $istirahat = [];
+        $istInput = is_array($timetableItem['istirahat'] ?? null) ? $timetableItem['istirahat'] : [];
+        foreach ($istInput as $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+            $istSlot = (int) ($item['ist'] ?? 0);
+            if ($istSlot < 1) {
+                continue;
+            }
+            $dur = max(5, (int) ($item['dur'] ?? 15));
+            $istirahat[] = [
+                'ist' => (string) $istSlot,
+                'dur' => (string) $dur,
+            ];
+        }
+
+        $idKbm = (int) ($idTp . $idSmt . $idKelas);
+        $existingKbm = $this->fetchOne(
+            'SELECT id_kbm FROM kelas_jadwal_kbm WHERE id_tp = ? AND id_smt = ? AND id_kelas = ? LIMIT 1',
+            [$idTp, $idSmt, $idKelas]
+        );
+        $serializedIstirahat = serialize($istirahat);
+        if ($existingKbm !== null) {
+            $this->execute(
+                'UPDATE kelas_jadwal_kbm SET kbm_jam_pel = ?, kbm_jam_mulai = ?, kbm_jml_mapel_hari = ?, istirahat = ? WHERE id_kbm = ?',
+                [$jamPel, $jamMulai, $jmlMapelHari, $serializedIstirahat, (int) $existingKbm['id_kbm']]
+            );
+        } else {
+            $this->insertRow('kelas_jadwal_kbm', [
+                'id_kbm' => $idKbm,
+                'id_tp' => $idTp,
+                'id_smt' => $idSmt,
+                'id_kelas' => $idKelas,
+                'kbm_jam_pel' => $jamPel,
+                'kbm_jam_mulai' => $jamMulai,
+                'kbm_jml_mapel_hari' => $jmlMapelHari,
+                'istirahat' => $serializedIstirahat,
+            ]);
+        }
+
+        // Non-destructive reset of stale slots for this class/term
+        $this->execute(
+            'UPDATE kelas_jadwal_mapel SET id_mapel = 0 WHERE id_tp = ? AND id_smt = ? AND id_kelas = ?',
+            [$idTp, $idSmt, $idKelas]
+        );
+
+        $syncedSlots = 0;
+        $slotsInput = is_array($timetableItem['slots'] ?? null) ? $timetableItem['slots'] : [];
+        foreach ($slotsInput as $slot) {
+            if (! is_array($slot)) {
+                continue;
+            }
+            $idHari = (int) ($slot['id_hari'] ?? 0);
+            $jamKe = (int) ($slot['jam_ke'] ?? 0);
+            if ($idHari < 1 || $idHari > 7 || $jamKe < 1) {
+                continue;
+            }
+            $subjectName = trim((string) ($slot['subject_name'] ?? ''));
+            $subjectCode = isset($slot['subject_code']) && trim((string) $slot['subject_code']) !== ''
+                ? trim((string) $slot['subject_code'])
+                : null;
+            $idMapel = $subjectName !== '' ? $this->resolveOrCreateMapel($subjectName, $subjectCode) : 0;
+
+            $idJadwal = (int) ($idTp . $idSmt . $idKelas . $idHari . $jamKe);
+            $existingSlot = $this->fetchOne(
+                'SELECT id_jadwal FROM kelas_jadwal_mapel WHERE id_tp = ? AND id_smt = ? AND id_kelas = ? AND id_hari = ? AND jam_ke = ? LIMIT 1',
+                [$idTp, $idSmt, $idKelas, $idHari, $jamKe]
+            );
+            if ($existingSlot !== null) {
+                $this->execute(
+                    'UPDATE kelas_jadwal_mapel SET id_mapel = ? WHERE id_jadwal = ?',
+                    [$idMapel, (int) $existingSlot['id_jadwal']]
+                );
+            } else {
+                $this->insertRow('kelas_jadwal_mapel', [
+                    'id_jadwal' => $idJadwal,
+                    'id_tp' => $idTp,
+                    'id_smt' => $idSmt,
+                    'id_kelas' => $idKelas,
+                    'id_hari' => $idHari,
+                    'jam_ke' => $jamKe,
+                    'id_mapel' => $idMapel,
+                ]);
+            }
+
+            if ($idMapel > 0) {
+                $syncedSlots++;
+            }
+        }
+
+        return $syncedSlots;
     }
 
     private function resolveOrCreateCbtRuang(string $roomName, ?string $roomCode = null): int

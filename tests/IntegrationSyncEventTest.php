@@ -370,6 +370,21 @@ require_once APPPATH . 'controllers' . DIRECTORY_SEPARATOR . 'Integration_api.ph
                 'grade' => 8,
             ],
         ],
+        'timetables' => [
+            [
+                'group_label' => '7B',
+                'grade' => 7,
+                'kbm_jam_mulai' => '07:00',
+                'kbm_jam_pel' => 40,
+                'kbm_jml_mapel_hari' => 9,
+                'istirahat' => [
+                    ['ist' => '5', 'dur' => '15'],
+                ],
+                'slots' => [
+                    ['id_hari' => 1, 'jam_ke' => 1, 'subject_name' => 'Bahasa Indonesia', 'subject_code' => 'BIN'],
+                ],
+            ],
+        ],
     ];
 
     $masterTermMismatch = $callApi('POST', '/integration_api/sync_master', array_merge($masterPayload, ['semester' => 'genap']));
@@ -387,8 +402,10 @@ require_once APPPATH . 'controllers' . DIRECTORY_SEPARATOR . 'Integration_api.ph
         && (int) $masterOk1['json']['synced_classes'] === 2
         && (int) $masterOk1['json']['synced_subjects'] === 2
         && (int) $masterOk1['json']['synced_teachers'] === 1
-        && (int) $masterOk1['json']['synced_students'] === 2,
-        'First sync_master must sync classes, subjects, teachers, and students'
+        && (int) $masterOk1['json']['synced_students'] === 2
+        && (int) ($masterOk1['json']['synced_timetables'] ?? 0) === 1
+        && (int) ($masterOk1['json']['synced_timetable_slots'] ?? 0) === 1,
+        'First sync_master must sync classes, subjects, teachers, students, and timetables'
     );
 
     $bimaUser = $model->fetchOne('SELECT password, active FROM users WHERE username = ?', ['0011223344']);
@@ -523,6 +540,49 @@ require_once APPPATH . 'controllers' . DIRECTORY_SEPARATOR . 'Integration_api.ph
     garuda_test_assert(
         is_array($allowedTeachersAfter) && ! in_array((int) $proctorGuru['id_guru'], $allowedTeachersAfter, true),
         'Exam proctor must NOT be added to allowed_teacher_ids bank-editor scope'
+    );
+
+    // 9. Verify synced class timetable (kelas_jadwal_kbm & kelas_jadwal_mapel) and non-destructive stale slot reset
+    $expectedKbmId = (int) ('11' . $kelas7BAfter['id_kelas']);
+    $kbmRow = $model->fetchOne('SELECT * FROM kelas_jadwal_kbm WHERE id_kbm = ?', [$expectedKbmId]);
+    garuda_test_assert(
+        $kbmRow !== null
+        && (string) $kbmRow['kbm_jam_mulai'] === '07:00'
+        && (int) $kbmRow['kbm_jam_pel'] === 40
+        && (int) $kbmRow['kbm_jml_mapel_hari'] === 9,
+        'sync_master must populate kelas_jadwal_kbm with explicit PK and KBM settings'
+    );
+    $decodedIst = @unserialize((string) $kbmRow['istirahat']);
+    garuda_test_assert(
+        is_array($decodedIst) && ($decodedIst[0]['ist'] ?? '') === '5' && ($decodedIst[0]['dur'] ?? '') === '15',
+        'kelas_jadwal_kbm.istirahat must serialize break entries properly'
+    );
+    $expectedSlotId = (int) ('11' . $kelas7BAfter['id_kelas'] . '11');
+    $binMapel = $model->fetchOne('SELECT id_mapel FROM master_mapel WHERE nama_mapel = ?', ['Bahasa Indonesia']);
+    $slotRow = $model->fetchOne('SELECT * FROM kelas_jadwal_mapel WHERE id_jadwal = ?', [$expectedSlotId]);
+    garuda_test_assert(
+        $slotRow !== null && $binMapel !== null && (int) $slotRow['id_mapel'] === (int) $binMapel['id_mapel'],
+        'sync_master must populate kelas_jadwal_mapel with explicit PK and resolved id_mapel'
+    );
+
+    $emptyTtPayload = $masterPayload;
+    $emptyTtPayload['timetables'] = [
+        [
+            'group_label' => '7B',
+            'grade' => 7,
+            'kbm_jam_mulai' => '07:00',
+            'kbm_jam_pel' => 40,
+            'kbm_jml_mapel_hari' => 9,
+            'istirahat' => [],
+            'slots' => [],
+        ],
+    ];
+    $emptyTtResp = $callApi('POST', '/integration_api/sync_master', $emptyTtPayload);
+    garuda_test_assert($emptyTtResp['status'] === 200, 'Re-sync with empty slots must succeed');
+    $slotAfterReset = $model->fetchOne('SELECT id_mapel FROM kelas_jadwal_mapel WHERE id_jadwal = ?', [$expectedSlotId]);
+    garuda_test_assert(
+        $slotAfterReset !== null && (int) $slotAfterReset['id_mapel'] === 0,
+        'Stale kelas_jadwal_mapel slot must be reset to id_mapel=0 without deleting the row'
     );
 
     echo "[PASS] IntegrationSyncEventTest\n";

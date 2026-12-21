@@ -641,6 +641,27 @@ if (! function_exists('garuda_test_create_sqlite_db')) {
             id_sesi TEXT NOT NULL,
             id_guru TEXT NOT NULL
         );
+
+        CREATE TABLE kelas_jadwal_kbm (
+            id_kbm INTEGER PRIMARY KEY,
+            id_tp INTEGER NOT NULL,
+            id_smt INTEGER NOT NULL,
+            id_kelas INTEGER NULL,
+            kbm_jam_pel INTEGER NOT NULL,
+            kbm_jam_mulai TEXT NOT NULL,
+            kbm_jml_mapel_hari INTEGER NOT NULL,
+            istirahat TEXT NULL
+        );
+
+        CREATE TABLE kelas_jadwal_mapel (
+            id_jadwal INTEGER PRIMARY KEY,
+            id_tp INTEGER NOT NULL,
+            id_smt INTEGER NOT NULL,
+            id_kelas INTEGER NULL,
+            id_hari INTEGER NOT NULL,
+            jam_ke INTEGER NOT NULL,
+            id_mapel INTEGER NULL
+        );
         SQL;
 
         $pdo->exec($schemaSql);
