@@ -825,7 +825,9 @@ class Integration_model extends CI_Model
                 [$idKelas, (int) $kelasSiswa['id_kelas_siswa']]
             );
         } else {
+            $idKelasSiswa = (int) ($idTp . $idSmt . $idSiswa);
             $this->insertRow('kelas_siswa', [
+                'id_kelas_siswa' => $idKelasSiswa,
                 'id_tp' => $idTp,
                 'id_smt' => $idSmt,
                 'id_siswa' => $idSiswa,
@@ -911,6 +913,7 @@ class Integration_model extends CI_Model
 
         $nomor = sprintf('WS-%02d-%05d', $grade, $idSiswa);
         $this->insertRow('cbt_nomor_peserta', [
+            'id_nomor' => $idSiswa . $idTp . $idSmt,
             'id_siswa' => $idSiswa,
             'id_tp' => $idTp,
             'id_smt' => $idSmt,
