@@ -13,6 +13,15 @@ foreach ($guru as $g) {
 
 $jam_pertama = null;
 $jadwal_selesai = [];
+$has_ph_jadwal = false;
+foreach ($cbt_jadwal as $jadwals) {
+    foreach ($jadwals as $jadwal) {
+        if (($jadwal->kode_jenis ?? '') === 'PH') {
+            $has_ph_jadwal = true;
+            break 2;
+        }
+    }
+}
 ?>
 <div class="content-wrapper" style="margin-top: -1px;">
     <div class="sticky">
@@ -40,7 +49,9 @@ $jadwal_selesai = [];
                                 <div class="col-lg-5 mb-3 mb-lg-0">
                                     <?php if ($cbt_info == null) : ?>
                                         <div class="alert alert-default-warning mb-0">
-                                            <div class="text-center font-weight-bold">Tidak ada jadwal penilaian</div>
+                                            <div class="text-center font-weight-bold">
+                                                <?= $has_ph_jadwal ? 'Alokasi ruang/sesi belum diatur untuk ujian resmi.' : 'Tidak ada jadwal penilaian' ?>
+                                            </div>
                                         </div>
                                     <?php else: ?>
                                         <?php
@@ -113,16 +124,21 @@ $jadwal_selesai = [];
                         <div class="card-body">
                             <div class="row" id="jadwal-content">
                                 <?php
-                                if ($cbt_info == null || count($cbt_setting) > 0) : ?>
+                                $needs_official_allocation = $cbt_info == null || count($cbt_setting) > 0;
+                                if ($needs_official_allocation && !$has_ph_jadwal) : ?>
                                     <div class="col-12">
                                         <div class="alert alert-default-warning text-center mb-0">
                                             Tidak ada jadwal penilaian atau data ruang/sesi belum lengkap.<br><b>Hubungi Proktor/Admin.</b>
                                         </div>
                                     </div>
                                 <?php else:
-                                    $jamSesi = $cbt_info == null ? '0' : (isset($cbt_info->sesi_id) ? $cbt_info->sesi_id : $cbt_info->id_sesi);
+                                    $jamSesi = $cbt_info == null ? '0' : ($cbt_info->sesi_id ?? $cbt_info->id_sesi ?? '0');
                                     if (isset($cbt_jadwal[date('Y-m-d')]) && count($cbt_jadwal[date('Y-m-d')]) > 0) :
                                         foreach ($cbt_jadwal[date('Y-m-d')] as $key => $jadwal)  :
+                                            if ($needs_official_allocation && ($jadwal->kode_jenis ?? '') !== 'PH') {
+                                                continue;
+                                            }
+                                            $is_penilaian_harian = ($jadwal->kode_jenis ?? '') === 'PH';
                                             $kk = unserialize($jadwal->bank_kelas ?? '');
                                             $arrKelasCbt = [];
                                             foreach ($kk as $k) {
@@ -136,8 +152,8 @@ $jadwal_selesai = [];
                                             $hariMulai = new DateTime($jadwal->tgl_mulai);
                                             $hariSampai = new DateTime($jadwal->tgl_selesai);
 
-                                            $sesiMulai = new DateTime($sesi[$jamSesi]['mulai']);
-                                            $sesiSampai = new DateTime($sesi[$jamSesi]['akhir']);
+                                            $sesiMulai = $is_penilaian_harian ? null : new DateTime($sesi[$jamSesi]['mulai']);
+                                            $sesiSampai = $is_penilaian_harian ? null : new DateTime($sesi[$jamSesi]['akhir']);
                                             $now = strtotime(date('H:i'));
 
                                             $durasi = $elapsed[$jadwal->id_jadwal];
@@ -208,14 +224,14 @@ $jadwal_selesai = [];
                                                                     SUDAH BERAKHIR
                                                                 </div>
                                                             <?php else: ?>
-                                                                <?php if ($now < strtotime($sesiMulai->format('H:i'))) : ?>
+                                                                <?php if (!$is_penilaian_harian && $now < strtotime($sesiMulai->format('H:i'))) : ?>
                                                                     <div id="<?= $jadwal->id_jadwal ?>"
                                                                          class="status btn btn-outline-secondary disabled"
                                                                          data-tgl="<?= $jadwal->tgl_mulai ?>"
                                                                          data-jamke="<?= $jadwal->jam_ke ?>">
                                                                         <?= strtoupper($cbt_info->nama_sesi ?? '') ?> BELUM DIMULAI
                                                                     </div>
-                                                                <?php elseif ($now > strtotime($sesiSampai->format('H:i'))) : ?>
+                                                                <?php elseif (!$is_penilaian_harian && $now > strtotime($sesiSampai->format('H:i'))) : ?>
                                                                     <div id="<?= $jadwal->id_jadwal ?>"
                                                                          class="status btn btn-outline-secondary disabled"
                                                                          data-tgl="<?= $jadwal->tgl_mulai ?>"
@@ -223,7 +239,7 @@ $jadwal_selesai = [];
                                                                         <?= strtoupper($cbt_info->nama_sesi ?? '') ?> SUDAH BERAKHIR
                                                                     </div>
                                                                 <?php else : ?>
-                                                                    <?php if (isset($jadwal_selesai[$jadwal->tgl_mulai][$jadwal->jam_ke - 1]) && $jadwal_selesai[$jadwal->tgl_mulai][$jadwal->jam_ke - 1] == false) : ?>
+                                                                    <?php if (!$is_penilaian_harian && isset($jadwal_selesai[$jadwal->tgl_mulai][$jadwal->jam_ke - 1]) && $jadwal_selesai[$jadwal->tgl_mulai][$jadwal->jam_ke - 1] == false) : ?>
                                                                         <button id="<?= $jadwal->id_jadwal ?>"
                                                                                 class="btn btn-secondary status btn-disabled"
                                                                                 disabled>
