@@ -44,6 +44,9 @@
                     <div class="card card-light mb-4">
                         <div class="card-header">
                             <span>Mapel diampu</span>
+                            <a href="<?= base_url('cbtstatusph') ?>" class="btn btn-outline-primary btn-sm ml-2">
+                                Reset PH
+                            </a>
                         </div>
                         <div class="card-body">
                             <div class="row">
