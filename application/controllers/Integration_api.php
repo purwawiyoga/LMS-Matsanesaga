@@ -253,6 +253,116 @@ class Integration_api extends CI_Controller
     }
 
     /**
+     * POST /integration_api/rename_class
+     *
+     * Rename a class in-place on GarudaCBT active term (or non-destructively merge into existing target).
+     *
+     * @return array{status:int, headers:array<string, string>, body:string, json:?array<string, mixed>}|null
+     */
+    public function rename_class()
+    {
+        $authError = $this->authenticateIncomingRequest();
+        if ($authError !== null) {
+            return $authError;
+        }
+
+        $server = $this->resolveServer();
+        $method = strtoupper((string) ($server['REQUEST_METHOD'] ?? 'POST'));
+        if ($method !== 'POST') {
+            return $this->jsonResponse(array(
+                'status' => 'error',
+                'code' => 'method_not_allowed',
+                'message' => 'Only POST method is allowed for rename_class.',
+            ), 405);
+        }
+
+        $rawBody = $this->resolveRawBody();
+        $payload = json_decode($rawBody, true);
+        if (! is_array($payload)) {
+            return $this->jsonResponse(array(
+                'status' => 'error',
+                'code' => 'invalid_json',
+                'message' => 'Request body must be a valid JSON object.',
+            ), 422);
+        }
+
+        try {
+            $result = $this->integrationModel->renameClass($payload);
+
+            return $this->jsonResponse($result, 200);
+        } catch (IntegrationValidationException $e) {
+            $body = array_merge(array(
+                'status' => 'error',
+                'code' => $e->getErrorCode(),
+                'message' => $e->getMessage(),
+            ), $e->getContext());
+
+            return $this->jsonResponse($body, $e->getHttpStatus());
+        } catch (Throwable $e) {
+            return $this->jsonResponse(array(
+                'status' => 'error',
+                'code' => 'rename_class_internal_error',
+                'message' => $e->getMessage(),
+            ), 500);
+        }
+    }
+
+    /**
+     * POST /integration_api/deactivate_event
+     *
+     * Non-destructively deactivate synced exam schedules and banks when removed from Workspace.
+     *
+     * @return array{status:int, headers:array<string, string>, body:string, json:?array<string, mixed>}|null
+     */
+    public function deactivate_event()
+    {
+        $authError = $this->authenticateIncomingRequest();
+        if ($authError !== null) {
+            return $authError;
+        }
+
+        $server = $this->resolveServer();
+        $method = strtoupper((string) ($server['REQUEST_METHOD'] ?? 'POST'));
+        if ($method !== 'POST') {
+            return $this->jsonResponse(array(
+                'status' => 'error',
+                'code' => 'method_not_allowed',
+                'message' => 'Only POST method is allowed for deactivate_event.',
+            ), 405);
+        }
+
+        $rawBody = $this->resolveRawBody();
+        $payload = json_decode($rawBody, true);
+        if (! is_array($payload)) {
+            return $this->jsonResponse(array(
+                'status' => 'error',
+                'code' => 'invalid_json',
+                'message' => 'Request body must be a valid JSON object.',
+            ), 422);
+        }
+
+        try {
+            $result = $this->integrationModel->deactivateEvent($payload);
+
+            return $this->jsonResponse($result, 200);
+        } catch (IntegrationValidationException $e) {
+            $body = array_merge(array(
+                'status' => 'error',
+                'code' => $e->getErrorCode(),
+                'message' => $e->getMessage(),
+            ), $e->getContext());
+
+            return $this->jsonResponse($body, $e->getHttpStatus());
+        } catch (Throwable $e) {
+            return $this->jsonResponse(array(
+                'status' => 'error',
+                'code' => 'deactivate_event_internal_error',
+                'message' => $e->getMessage(),
+            ), 500);
+        }
+    }
+
+    /**
      * GET /integration_api/health
      *
      * @return array{status:int, headers:array<string, string>, body:string, json:?array<string, mixed>}|null

@@ -585,5 +585,70 @@ require_once APPPATH . 'controllers' . DIRECTORY_SEPARATOR . 'Integration_api.ph
         'Stale kelas_jadwal_mapel slot must be reset to id_mapel=0 without deleting the row'
     );
 
+    // 10. SKS numeric semesters (3, 4, 5, 6) and 'aktif' accepted when academic_year matches; wrong year rejected
+    $sksPayload = $masterPayload;
+    $sksPayload['semester'] = '3';
+    $sksResp3 = $callApi('POST', '/integration_api/sync_master', $sksPayload);
+    garuda_test_assert($sksResp3['status'] === 200 && ($sksResp3['json']['status'] ?? '') === 'ok', 'sync_master must accept SKS numeric semester 3 on active academic year');
+
+    $sksPayload['semester'] = 'aktif';
+    $sksRespAktif = $callApi('POST', '/integration_api/sync_master', $sksPayload);
+    garuda_test_assert($sksRespAktif['status'] === 200 && ($sksRespAktif['json']['status'] ?? '') === 'ok', 'sync_master must accept combined semester aktif on active academic year');
+
+    $sksPayloadWrongYear = $sksPayload;
+    $sksPayloadWrongYear['academic_year'] = '2025/2026';
+    $sksPayloadWrongYear['semester'] = '3';
+    $sksWrongResp = $callApi('POST', '/integration_api/sync_master', $sksPayloadWrongYear);
+    garuda_test_assert($sksWrongResp['status'] === 422 && ($sksWrongResp['json']['code'] ?? '') === 'term_mismatch', 'sync_master must reject mismatched academic_year even for SKS semester');
+
+    // 11. In-place class rename without duplicating master_kelas row or losing kelas_siswa
+    $beforeRenameId = (int) $kelas7BAfter['id_kelas'];
+    $beforeRenameCount = (int) ($model->fetchOne('SELECT COUNT(*) AS cnt FROM master_kelas WHERE id_tp = 1 AND id_smt = 1')['cnt'] ?? 0);
+    $renameResp = $callApi('POST', '/integration_api/rename_class', [
+        'academic_year' => '2026/2027',
+        'old_class_name' => '7B',
+        'new_class_name' => '7 BAHASA',
+        'new_grade' => 7,
+    ]);
+    garuda_test_assert(
+        $renameResp['status'] === 200
+        && ($renameResp['json']['action'] ?? '') === 'renamed'
+        && (int) ($renameResp['json']['id_kelas'] ?? 0) === $beforeRenameId,
+        'rename_class must update master_kelas in-place keeping the same id_kelas'
+    );
+    $afterRenameCount = (int) ($model->fetchOne('SELECT COUNT(*) AS cnt FROM master_kelas WHERE id_tp = 1 AND id_smt = 1')['cnt'] ?? 0);
+    $renamedRow = $model->fetchOne('SELECT nama_kelas, kode_kelas FROM master_kelas WHERE id_kelas = ?', [$beforeRenameId]);
+    $renamedStudentsCnt = (int) ($model->fetchOne('SELECT COUNT(*) AS cnt FROM kelas_siswa WHERE id_kelas = ?', [$beforeRenameId])['cnt'] ?? 0);
+    garuda_test_assert(
+        $afterRenameCount === $beforeRenameCount
+        && ($renamedRow['nama_kelas'] ?? '') === '7 BAHASA'
+        && ($renamedRow['kode_kelas'] ?? '') === '7-BAHASA'
+        && $renamedStudentsCnt >= 1,
+        'rename_class must not duplicate master_kelas and must preserve kelas_siswa links'
+    );
+
+    // 12. Non-destructive deactivate_event sets status=0 and grading_closed=1 while keeping questions & attempts
+    $deactResp = $callApi('POST', '/integration_api/deactivate_event', [
+        'event_source' => 'exam_schedule',
+        'workspace_event_id' => '42',
+    ]);
+    garuda_test_assert(
+        $deactResp['status'] === 200 && (int) ($deactResp['json']['deactivated_events'] ?? 0) === 1,
+        'deactivate_event must deactivate matching synced exam event'
+    );
+    $deactJadwal = $model->fetchOne('SELECT status FROM cbt_jadwal WHERE id_jadwal = ?', [$idJadwal]);
+    $deactBank = $model->fetchOne('SELECT status FROM cbt_bank_soal WHERE id_bank = ?', [$idBank]);
+    $deactEvent = $model->getExamEventByWorkspace('exam_schedule', '42');
+    $keptSoal = $model->fetchOne('SELECT COUNT(*) AS cnt FROM cbt_soal WHERE bank_id = ?', [$idBank]);
+    $keptAttempt = $model->fetchOne('SELECT COUNT(*) AS cnt FROM integration_cbt_attempts WHERE id_jadwal = ?', [$idJadwal]);
+    garuda_test_assert(
+        (int) ($deactJadwal['status'] ?? -1) === 0
+        && (int) ($deactBank['status'] ?? -1) === 0
+        && (int) ($deactEvent['grading_closed'] ?? 0) === 1
+        && (int) ($keptSoal['cnt'] ?? 0) === 1
+        && (int) ($keptAttempt['cnt'] ?? 0) >= 1,
+        'deactivate_event must set status=0 without deleting cbt_soal or attempt history'
+    );
+
     echo "[PASS] IntegrationSyncEventTest\n";
 })();

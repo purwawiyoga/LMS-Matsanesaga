@@ -404,7 +404,22 @@ class Integration_model extends CI_Model
         $normSmtExpected = $this->normalizeSemester($semester);
         $normSmtActual = $this->normalizeSemester((string) $active['smt']);
 
-        if ($normYearExpected !== $normYearActual || $normSmtExpected !== $normSmtActual) {
+        if ($normYearExpected !== $normYearActual) {
+            return [
+                'valid' => false,
+                'active_term' => $active,
+                'message' => sprintf(
+                    'Tahun/semester aktif GarudaCBT (%s %s) tidak sesuai dengan event Workspace (%s %s).',
+                    $normYearActual,
+                    (string) $active['smt'],
+                    $normYearExpected,
+                    $semester
+                ),
+            ];
+        }
+
+        // Numeric SKS semesters (1..12) and combined mode ('aktif'/'sks') map onto GarudaCBT's active term
+        if ($normSmtExpected !== 'sks' && $normSmtExpected !== $normSmtActual) {
             return [
                 'valid' => false,
                 'active_term' => $active,
@@ -428,11 +443,24 @@ class Integration_model extends CI_Model
     private function normalizeSemester(string $value): string
     {
         $v = strtolower(trim($value));
-        if (in_array($v, ['1', 'i', 'ganjil', 'i (satu)'], true)) {
+        if ($v === '' || in_array($v, ['aktif', 'sks', 'semua'], true)) {
+            return 'sks';
+        }
+        if (in_array($v, ['ganjil', 'i (satu)'], true)) {
             return 'ganjil';
         }
-        if (in_array($v, ['2', 'ii', 'genap', 'ii (dua)'], true)) {
+        if (in_array($v, ['genap', 'ii (dua)'], true)) {
             return 'genap';
+        }
+        if (preg_match('/^(?:semester\s*)?(\d{1,2})$/', $v, $matches) === 1) {
+            $num = (int) $matches[1];
+            if ($num >= 1 && $num <= 12) {
+                return 'sks';
+            }
+        }
+        $roman = trim((string) preg_replace('/^semester\s*/', '', $v));
+        if (in_array($roman, ['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x', 'xi', 'xii'], true)) {
+            return 'sks';
         }
 
         return $v;
@@ -1016,6 +1044,7 @@ class Integration_model extends CI_Model
         $idTp = (int) $activeTerm['id_tp'];
         $idSmt = (int) $activeTerm['id_smt'];
 
+        $classRenamesInput = is_array($payload['class_renames'] ?? null) ? $payload['class_renames'] : [];
         $classesInput = is_array($payload['classes'] ?? null) ? $payload['classes'] : [];
         $subjectsInput = is_array($payload['subjects'] ?? null) ? $payload['subjects'] : [];
         $teachersInput = is_array($payload['teachers'] ?? null) ? $payload['teachers'] : [];
@@ -1048,6 +1077,7 @@ class Integration_model extends CI_Model
             $activeTerm,
             $idTp,
             $idSmt,
+            $classRenamesInput,
             $classesInput,
             $subjectsInput,
             $teachersInput,
@@ -1057,6 +1087,23 @@ class Integration_model extends CI_Model
             $activeWorkspaceIds,
             $now
         ): array {
+            $renamedClasses = 0;
+            foreach ($classRenamesInput as $renameItem) {
+                if (! is_array($renameItem)) {
+                    continue;
+                }
+                $res = $this->applyClassRename(
+                    $idTp,
+                    $idSmt,
+                    (string) ($renameItem['old_class_name'] ?? ''),
+                    (string) ($renameItem['new_class_name'] ?? ''),
+                    isset($renameItem['new_grade']) ? (int) $renameItem['new_grade'] : null
+                );
+                if ($res['action'] !== 'noop') {
+                    $renamedClasses++;
+                }
+            }
+
             $syncedClassIds = [];
             foreach ($classesInput as $classItem) {
                 if (! is_array($classItem)) {
@@ -1180,6 +1227,7 @@ class Integration_model extends CI_Model
             return [
                 'status' => 'ok',
                 'active_term' => $activeTerm,
+                'renamed_classes' => $renamedClasses,
                 'synced_classes' => count($syncedClassIds),
                 'synced_subjects' => count($syncedSubjectIds),
                 'synced_teachers' => count($syncedTeacherIds),
@@ -1191,6 +1239,184 @@ class Integration_model extends CI_Model
                 'conflicts' => $conflicts,
             ];
         });
+    }
+
+    /**
+     * Rename a class in-place on GarudaCBT's active term (or non-destructively merge into existing target).
+     *
+     * @param array<string, mixed> $payload
+     * @return array<string, mixed>
+     */
+    public function renameClass(array $payload): array
+    {
+        $academicYear = trim((string) ($payload['academic_year'] ?? ''));
+        $oldName = trim((string) ($payload['old_class_name'] ?? ''));
+        $newName = trim((string) ($payload['new_class_name'] ?? ''));
+        $newGrade = isset($payload['new_grade']) ? (int) $payload['new_grade'] : null;
+
+        if ($oldName === '' || $newName === '') {
+            throw new IntegrationValidationException(
+                'invalid_class_rename',
+                'old_class_name and new_class_name are required.'
+            );
+        }
+
+        $termCheck = $this->validateActiveTerm($academicYear, 'sks');
+        if (! $termCheck['valid']) {
+            throw new IntegrationValidationException(
+                'term_mismatch',
+                (string) $termCheck['message'],
+                422,
+                ['garuda_active_term' => $termCheck['active_term']]
+            );
+        }
+
+        /** @var array<string, mixed> $activeTerm */
+        $activeTerm = $termCheck['active_term'];
+        $idTp = (int) $activeTerm['id_tp'];
+        $idSmt = (int) $activeTerm['id_smt'];
+
+        $res = $this->transaction(function () use ($idTp, $idSmt, $oldName, $newName, $newGrade): array {
+            return $this->applyClassRename($idTp, $idSmt, $oldName, $newName, $newGrade);
+        });
+
+        return [
+            'status' => 'ok',
+            'action' => $res['action'],
+            'id_kelas' => $res['id_kelas'],
+            'old_class_name' => $oldName,
+            'new_class_name' => substr($newName, 0, 30),
+            'active_term' => $activeTerm,
+        ];
+    }
+
+    /**
+     * @return array{action:string, id_kelas:?int}
+     */
+    private function applyClassRename(int $idTp, int $idSmt, string $oldName, string $newName, ?int $newGrade = null): array
+    {
+        $old = trim($oldName);
+        $new = substr(trim($newName), 0, 30);
+        if ($old === '' || $new === '' || strtolower($old) === strtolower($new)) {
+            return ['action' => 'noop', 'id_kelas' => null];
+        }
+
+        $grade = ($newGrade !== null && $newGrade >= 1)
+            ? $newGrade
+            : (preg_match('/^([1-9]\d?)/', $new, $m) === 1 ? (int) $m[1] : 7);
+        $levelId = $this->resolveLevelId($grade);
+        $cleanCode = substr(preg_replace('/\s+/', '-', strtoupper($new)) ?: $new, 0, 20);
+
+        $oldRow = $this->fetchOne(
+            'SELECT id_kelas FROM master_kelas WHERE id_tp = ? AND id_smt = ? AND LOWER(nama_kelas) = ? LIMIT 1',
+            [$idTp, $idSmt, strtolower($old)]
+        );
+        if ($oldRow === null) {
+            return ['action' => 'noop', 'id_kelas' => null];
+        }
+        $oldId = (int) $oldRow['id_kelas'];
+
+        $targetRow = $this->fetchOne(
+            'SELECT id_kelas FROM master_kelas WHERE id_tp = ? AND id_smt = ? AND LOWER(nama_kelas) = ? AND id_kelas <> ? LIMIT 1',
+            [$idTp, $idSmt, strtolower($new), $oldId]
+        );
+        if ($targetRow === null) {
+            $this->execute(
+                'UPDATE master_kelas SET nama_kelas = ?, kode_kelas = ?, level_id = ? WHERE id_kelas = ?',
+                [$new, $cleanCode, $levelId, $oldId]
+            );
+
+            return ['action' => 'renamed', 'id_kelas' => $oldId];
+        }
+
+        $targetId = (int) $targetRow['id_kelas'];
+        $this->execute(
+            'UPDATE kelas_siswa SET id_kelas = ? WHERE id_tp = ? AND id_smt = ? AND id_kelas = ?',
+            [$targetId, $idTp, $idSmt, $oldId]
+        );
+        $this->execute(
+            'UPDATE cbt_sesi_siswa SET kelas_id = ? WHERE tp_id = ? AND smt_id = ? AND kelas_id = ?',
+            [$targetId, $idTp, $idSmt, $oldId]
+        );
+        $this->execute(
+            'UPDATE jabatan_guru SET id_kelas = ? WHERE id_tp = ? AND id_smt = ? AND id_kelas = ?',
+            [$targetId, $idTp, $idSmt, $oldId]
+        );
+        $this->refreshKelasJumlahSiswa($idTp, $idSmt, [$oldId, $targetId]);
+
+        return ['action' => 'merged', 'id_kelas' => $targetId];
+    }
+
+    /**
+     * Non-destructively deactivate synced exam schedules/banks when removed from Workspace.
+     *
+     * @param array<string, mixed> $payload
+     * @return array<string, mixed>
+     */
+    public function deactivateEvent(array $payload): array
+    {
+        $eventSource = trim((string) ($payload['event_source'] ?? 'exam_schedule'));
+        if ($eventSource !== 'exam_schedule') {
+            throw new IntegrationValidationException(
+                'unsupported_event_source',
+                "Event source '{$eventSource}' is not enabled in Stage 1."
+            );
+        }
+
+        $eventIds = [];
+        if (is_array($payload['workspace_event_ids'] ?? null)) {
+            foreach ($payload['workspace_event_ids'] as $id) {
+                $trimmed = trim((string) $id);
+                if ($trimmed !== '') {
+                    $eventIds[] = $trimmed;
+                }
+            }
+        }
+        $singleId = trim((string) ($payload['workspace_event_id'] ?? ''));
+        if ($singleId !== '') {
+            $eventIds[] = $singleId;
+        }
+        $eventIds = array_values(array_unique($eventIds));
+
+        if ($eventIds === []) {
+            throw new IntegrationValidationException(
+                'invalid_event',
+                'workspace_event_id or workspace_event_ids is required.'
+            );
+        }
+
+        $now = $this->nowString();
+        $deactivated = $this->transaction(function () use ($eventSource, $eventIds, $now): int {
+            $count = 0;
+            foreach ($eventIds as $workspaceEventId) {
+                $existing = $this->getExamEventByWorkspace($eventSource, $workspaceEventId);
+                if ($existing === null) {
+                    continue;
+                }
+
+                $idJadwal = (int) $existing['id_jadwal'];
+                $idBank = (int) $existing['id_bank'];
+                if ($idJadwal > 0) {
+                    $this->execute('UPDATE cbt_jadwal SET status = 0 WHERE id_jadwal = ?', [$idJadwal]);
+                }
+                if ($idBank > 0) {
+                    $this->execute('UPDATE cbt_bank_soal SET status = 0 WHERE id_bank = ?', [$idBank]);
+                }
+                $this->execute(
+                    'UPDATE integration_exam_events SET grading_closed = 1, last_synced_at = ? WHERE id = ?',
+                    [$now, (int) $existing['id']]
+                );
+                $count++;
+            }
+
+            return $count;
+        });
+
+        return [
+            'status' => 'ok',
+            'event_source' => $eventSource,
+            'deactivated_events' => $deactivated,
+        ];
     }
 
     /**
