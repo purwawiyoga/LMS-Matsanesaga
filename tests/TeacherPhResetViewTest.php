@@ -35,7 +35,9 @@ $student = (object) [
     'nis' => '12345',
     'nama_kelas' => 'VII-A',
     'has_log' => true,
-    'has_duration' => false,
+    'has_duration' => true,
+    'has_reset_log' => true,
+    'has_reset_duration' => true,
     'can_reset_izin' => true,
     'can_reset_time' => false,
 ];
@@ -50,7 +52,7 @@ $data = [
 $html = renderTeacherPhResetView($data);
 assertTeacherPhReset(
     strpos($html, 'Siswa Contoh') !== false && strpos($html, 'Reset Izin') !== false,
-    'PH class students with exam logs must have a reset-izin action'
+    'PH students with a matching permission log and duration must have a reset-izin action'
 );
 assertTeacherPhReset(
     strpos($html, 'Reset waktu dari awal') !== false && strpos($html, 'Lanjutkan sisa waktu') !== false,
