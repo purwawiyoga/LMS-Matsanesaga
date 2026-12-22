@@ -1,18 +1,52 @@
 </div>
 <!-- /.content-wrapper -->
 
-<!-- Main Footer -->
+<?php
+$seg1 = $this->uri->segment(1);
+$seg2 = $this->uri->segment(2);
+$is_exam_footer = ($seg2 === 'penilaian');
+$has_running_text = isset($running_text) && is_array($running_text) && count($running_text) > 0;
+?>
+
+<!-- Modern Slim Announcement Ticker (hidden during CBT exam) -->
+<?php if (!$is_exam_footer && $has_running_text): ?>
 <script src="<?= base_url() ?>/assets/app/js/jquery.marquee.min.js"></script>
-<div style="position: -webkit-sticky;
-	position: sticky;
-	bottom: 0;
-	padding: 2px;
-	background-color: darkgreen;
-	font-size: 16pt;
-	color: white;
-    height: auto;">
-    <div id="running-text-siswa" class="marquee" style="overflow: hidden;"></div>
+<div class="siswa-ticker" role="region" aria-label="Pengumuman Berjalan">
+    <span class="siswa-ticker-label"><i class="fas fa-bullhorn"></i> Info</span>
+    <div id="running-text-siswa" class="marquee"></div>
 </div>
+<?php endif; ?>
+
+<!-- Mobile Bottom Navigation Bar (auto-hidden on desktop, exam screen, & CBT-only mode) -->
+<?php if (!$is_exam_footer): ?>
+<nav class="siswa-bottom-nav" aria-label="Navigasi Siswa">
+    <a href="<?= base_url('dashboard') ?>"
+       class="siswa-bottom-nav-item <?= $seg1 === 'dashboard' ? 'is-active' : '' ?>">
+        <i class="fas fa-home"></i>
+        <span>Beranda</span>
+    </a>
+    <a href="<?= base_url('siswa/materi') ?>"
+       class="siswa-bottom-nav-item <?= in_array($seg2, ['materi', 'bukamateri']) ? 'is-active' : '' ?>">
+        <i class="fas fa-book-open"></i>
+        <span>Materi</span>
+    </a>
+    <a href="<?= base_url('siswa/tugas') ?>"
+       class="siswa-bottom-nav-item <?= in_array($seg2, ['tugas', 'bukatugas']) ? 'is-active' : '' ?>">
+        <i class="fas fa-tasks"></i>
+        <span>Tugas</span>
+    </a>
+    <a href="<?= base_url('siswa/cbt') ?>"
+       class="siswa-bottom-nav-item is-exam-accent <?= in_array($seg2, ['cbt', 'konfirmasi']) ? 'is-active' : '' ?>">
+        <i class="fas fa-graduation-cap"></i>
+        <span>Ujian</span>
+    </a>
+    <a href="<?= base_url('siswa/jadwal') ?>"
+       class="siswa-bottom-nav-item <?= $seg2 === 'jadwal' ? 'is-active' : '' ?>">
+        <i class="fas fa-calendar-alt"></i>
+        <span>Jadwal</span>
+    </a>
+</nav>
+<?php endif; ?>
 
 <footer class="main-footer d-none">
     <strong>Copyright &copy; 2014-2019 <a href="http://adminlte.io">AdminLTE.io</a>.</strong>
@@ -29,30 +63,28 @@
 <!-- /.control-sidebar -->
 
 <!-- Required JS -->
-<!-- v3 -->
-<!-- Resolve conflict in jQuery UI tooltip with Bootstrap tooltip -->
 <script>
     $.widget.bridge('uibutton', $.ui.button);
 
+    <?php if (!$is_exam_footer && $has_running_text): ?>
     var runningText = JSON.parse('<?= json_encode($running_text) ?>');
-    //console.log('runn', runningText);
     var teks = '';
     $.each(runningText, function (i, v) {
-        teks += '<span class="ml-3 mr-3">' + v.text + '</span> &bull; '
+        teks += '<span class="ml-3 mr-3">' + v.text + '</span> &bull; ';
     });
 
     $('#running-text-siswa').html(teks);
 
-    $('.marquee').marquee({
-        duration: 15000,
-        //gap in pixels between the tickers
-        gap: 20,
-        delayBeforeStart: 1,
-        direction: 'left',
-        //true or false - should the marquee be duplicated to show an effect of continues flow
-        duplicated: true
-    });
-
+    if ($.fn.marquee) {
+        $('.marquee').marquee({
+            duration: 15000,
+            gap: 20,
+            delayBeforeStart: 1,
+            direction: 'left',
+            duplicated: true
+        });
+    }
+    <?php endif; ?>
 </script>
 <!-- DataTables -->
 <script src="<?= base_url() ?>/assets/plugins/datatables/jquery.dataTables.min.js"></script>
@@ -90,6 +122,10 @@
 <!-- App JS -->
 <script src="<?= base_url() ?>/assets/app/js/show.toast.js"></script>
 <script src="<?= base_url() ?>/assets/app/js/dashboard_guru.js"></script>
+
+<!-- Lucide Icons & Modern UI Runtime -->
+<script defer src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+<script src="<?= base_url() ?>/assets/app/js/modern-ui.js?v=20261222"></script>
 
 <!-- Custom JS -->
 <script type="text/javascript">
@@ -140,7 +176,6 @@
         }, 100);
     };
     initDestroyTimeOutPace();
-
 </script>
 
 </body>

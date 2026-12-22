@@ -1,0 +1,544 @@
+/* ==========================================================================
+   GarudaCBT — Interactive Distraction-Free CBT Exam Room
+   Paper-safe exam sheet guarantees readability in BOTH Light & Dark Mode
+   ========================================================================== */
+
+:root {
+  --cbt-font-size: 1rem;
+}
+
+body.is-cbt-exam {
+  background-color: var(--ui-bg);
+}
+
+body.is-cbt-exam .sticky {
+  display: none !important;
+}
+
+body.is-cbt-exam .content.overlap {
+  margin-top: 0 !important;
+  padding: 0.75rem 0.75rem 6rem !important;
+}
+@media (min-width: 768px) {
+  body.is-cbt-exam .content.overlap {
+    padding: 1rem 1.25rem 3rem !important;
+  }
+}
+
+.cbt-exam-container {
+  max-width: 920px;
+  margin: 0 auto;
+}
+
+/* Compact Student Meta Strip (desktop friendly) */
+.cbt-meta-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.65rem;
+  padding: 0.45rem 0.85rem;
+  background-color: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-md);
+  font-size: 0.8rem;
+  color: var(--ui-text-secondary);
+}
+.cbt-meta-student {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-width: 0;
+}
+.cbt-meta-student strong {
+  color: var(--ui-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Sticky Top Exam Header */
+.cbt-exam-card-shell {
+  background-color: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-xl);
+  box-shadow: var(--ui-shadow-md);
+  overflow: hidden;
+  position: relative;
+}
+
+.cbt-sticky-header {
+  position: sticky;
+  top: 62px;
+  z-index: 20;
+  background-color: var(--ui-navbar-bg);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--ui-border);
+  padding: 0.75rem 1rem;
+}
+@media (min-width: 768px) {
+  .cbt-sticky-header {
+    padding: 0.9rem 1.35rem;
+  }
+}
+
+.cbt-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.cbt-soal-badge-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+.cbt-soal-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ui-text-muted);
+}
+.cbt-nomor-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 38px;
+  height: 36px;
+  padding: 0 0.65rem;
+  border-radius: 10px;
+  background: var(--ui-primary);
+  color: #ffffff;
+  font-family: var(--ui-font-mono);
+  font-size: 1.05rem;
+  font-weight: 700;
+  border: 0;
+  box-shadow: 0 3px 10px var(--ui-primary-ring);
+}
+.cbt-total-label {
+  font-family: var(--ui-font-mono);
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--ui-text-muted);
+}
+
+.cbt-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+/* Countdown Timer Pill with Color Shifting */
+.cbt-timer-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  height: 36px;
+  padding: 0 0.85rem;
+  border-radius: var(--ui-radius-pill);
+  background-color: var(--ui-primary-soft);
+  border: 1px solid var(--ui-primary-ring);
+  color: var(--ui-primary);
+  font-family: var(--ui-font-mono);
+  font-size: 0.88rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 250ms ease, color 250ms ease, border-color 250ms ease;
+}
+.cbt-timer-pill.is-warning {
+  background-color: var(--ui-warning-soft);
+  border-color: rgba(245, 158, 11, 0.45);
+  color: #b45309;
+}
+[data-theme="dark"] .cbt-timer-pill.is-warning {
+  color: #fcd34d;
+}
+.cbt-timer-pill.is-danger {
+  background-color: #ef4444;
+  border-color: #dc2626;
+  color: #ffffff;
+  animation: cbtTimerPulse 1.1s ease-in-out infinite;
+}
+@keyframes cbtTimerPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.45); }
+  50% { box-shadow: 0 0 0 6px rgba(239, 68, 68, 0); }
+}
+
+/* Font Size Controls */
+.cbt-font-controls {
+  display: inline-flex;
+  align-items: center;
+  background-color: var(--ui-surface-subtle);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-pill);
+  padding: 2px;
+}
+.cbt-font-btn {
+  border: 0;
+  background: transparent;
+  color: var(--ui-text-secondary);
+  font-weight: 700;
+  font-size: 0.76rem;
+  height: 30px;
+  min-width: 30px;
+  padding: 0 0.4rem;
+  border-radius: var(--ui-radius-pill);
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.cbt-font-btn:hover {
+  background-color: var(--ui-surface);
+  color: var(--ui-primary);
+}
+
+/* Progress Bar */
+.cbt-progress-wrap {
+  margin-top: 0.65rem;
+}
+.cbt-progress-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--ui-text-muted);
+  margin-bottom: 4px;
+}
+.cbt-progress-track {
+  width: 100%;
+  height: 6px;
+  background-color: var(--ui-surface-subtle);
+  border-radius: var(--ui-radius-pill);
+  overflow: hidden;
+}
+.cbt-progress-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #2563eb 0%, #0284c7 60%, #f97316 100%);
+  border-radius: var(--ui-radius-pill);
+  transition: width 280ms var(--ui-ease);
+}
+
+/* Paper-Safe Exam Sheet (ALWAYS Crisp Light Contrast Even in Dark Mode!) */
+.cbt-sheet-paper {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  border: 1px solid #e2e8f0;
+  border-radius: var(--ui-radius-lg);
+  margin: 1rem;
+  padding: 1.15rem 1rem;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
+  font-size: var(--cbt-font-size);
+  line-height: 1.65;
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+  user-select: none;
+}
+@media (min-width: 768px) {
+  .cbt-sheet-paper {
+    margin: 1.35rem;
+    padding: 1.65rem 1.75rem;
+  }
+}
+
+.cbt-sheet-paper #konten-soal {
+  color: #0f172a !important;
+  margin-bottom: 1.25rem;
+  word-break: break-word;
+}
+.cbt-sheet-paper #konten-soal img {
+  max-width: 100% !important;
+  height: auto !important;
+  border-radius: 8px;
+}
+.cbt-sheet-paper #konten-soal table {
+  max-width: 100%;
+}
+.cbt-sheet-paper #konten-jawaban {
+  color: #0f172a !important;
+}
+
+/* Tap-Friendly Option Cards (Jenis 1: PG) */
+.cbt-sheet-paper .container-jawaban {
+  display: block;
+  position: relative;
+  padding: 14px 16px 14px 58px !important;
+  margin-bottom: 12px !important;
+  min-height: 56px;
+  background-color: #f8fafc;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 14px;
+  color: #0f172a !important;
+  font-size: var(--cbt-font-size) !important;
+  line-height: 1.5;
+  text-align: left !important;
+  cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease, transform 100ms ease;
+}
+.cbt-sheet-paper .container-jawaban p:last-child {
+  margin-bottom: 0;
+}
+.cbt-sheet-paper .container-jawaban:hover {
+  border-color: #93c5fd;
+  background-color: #eff6ff;
+}
+.cbt-sheet-paper .container-jawaban:active {
+  transform: scale(0.992);
+}
+.cbt-sheet-paper .container-jawaban.is-selected,
+.cbt-sheet-paper .container-jawaban:has(input:checked) {
+  border-color: #2563eb;
+  background-color: #eff6ff;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
+.cbt-sheet-paper .container-jawaban .checkmark {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  left: 12px;
+  height: 34px !important;
+  width: 34px !important;
+  border-radius: 50% !important;
+  border: 1.5px solid #cbd5e1 !important;
+  background-color: #ffffff !important;
+  color: #334155 !important;
+  font-family: var(--ui-font-mono);
+  font-size: 0.92rem !important;
+  font-weight: 700;
+  line-height: 31px !important;
+  text-align: center;
+  box-shadow: none !important;
+  transition: all 150ms ease;
+}
+.cbt-sheet-paper .container-jawaban input:checked ~ .checkmark,
+.cbt-sheet-paper .container-jawaban.is-selected .checkmark {
+  background-color: #2563eb !important;
+  border-color: #2563eb !important;
+  color: #ffffff !important;
+}
+
+/* Tap-Friendly Option Cards (Jenis 2: PG Kompleks) */
+.cbt-sheet-paper .checkbox-xl {
+  background-color: #f8fafc;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 12px 16px 12px 52px;
+  margin-bottom: 12px;
+  min-height: 54px;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+.cbt-sheet-paper .checkbox-xl:has(input:checked) {
+  border-color: #2563eb;
+  background-color: #eff6ff;
+}
+.cbt-sheet-paper .checkbox-xl .custom-control-label {
+  padding-top: 0 !important;
+  padding-left: 0 !important;
+  width: 100%;
+  color: #0f172a !important;
+  font-size: var(--cbt-font-size);
+  line-height: 1.5;
+  cursor: pointer;
+}
+.cbt-sheet-paper .checkbox-xl .custom-control-label::before,
+.cbt-sheet-paper .checkbox-xl .custom-control-label::after {
+  top: 2px !important;
+  left: -34px !important;
+  width: 1.35rem !important;
+  height: 1.35rem !important;
+  border-radius: 6px;
+}
+
+/* Keep Jenis 4 & 5 crisp & paper-safe inside dark mode */
+.cbt-sheet-paper #jawaban-isian {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  border: 1.5px solid #cbd5e1 !important;
+  min-height: 46px;
+  padding: 0.5rem 0.85rem !important;
+  border-radius: 10px;
+}
+.cbt-sheet-paper .note-editor {
+  border: 1.5px solid #cbd5e1 !important;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+/* Skeleton Loading Overlay */
+#loading.overlay {
+  background: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(4px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  color: var(--ui-primary);
+  font-weight: 700;
+  font-size: 0.85rem;
+  border-radius: var(--ui-radius-xl);
+}
+[data-theme="dark"] #loading.overlay {
+  background: rgba(15, 23, 42, 0.82);
+  color: #93c5fd;
+}
+
+/* Ragu-ragu Toggle Button */
+.btn-ragu {
+  background-color: var(--ui-surface);
+  border: 1.5px solid var(--ui-border-strong);
+  color: var(--ui-text-secondary);
+  font-weight: 700;
+  border-radius: var(--ui-radius-pill);
+  min-height: 42px;
+  padding: 0 0.9rem;
+}
+.btn-ragu.is-active {
+  background-color: var(--ui-warning-soft);
+  border-color: var(--ui-warning);
+  color: #b45309;
+}
+[data-theme="dark"] .btn-ragu.is-active {
+  color: #fcd34d;
+}
+
+/* Sticky Thumb Navigation Footer */
+.cbt-sticky-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.85rem 1rem;
+  background-color: var(--ui-surface);
+  border-top: 1px solid var(--ui-border);
+}
+@media (max-width: 767.98px) {
+  .cbt-sticky-footer {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 1030;
+    background-color: var(--ui-navbar-bg);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border-top: 1px solid var(--ui-border);
+    padding: 0.65rem 0.75rem max(0.75rem, env(safe-area-inset-bottom));
+    box-shadow: 0 -6px 20px rgba(15, 23, 42, 0.08);
+  }
+  .cbt-sticky-footer .btn {
+    min-height: 44px;
+    border-radius: 12px;
+    font-size: 0.82rem;
+    padding: 0 0.75rem;
+  }
+}
+
+/* Daftar Soal Modal — Slide-Up Bottom Sheet on Mobile */
+@media (max-width: 767.98px) {
+  #daftarModal .modal-dialog {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    margin: 0;
+    max-width: 100%;
+    transform: translateY(100%);
+    transition: transform 240ms var(--ui-ease);
+  }
+  #daftarModal.show .modal-dialog {
+    transform: translateY(0);
+  }
+  #daftarModal .modal-content {
+    border-radius: 22px 22px 0 0;
+    max-height: 82vh;
+    border-bottom: 0;
+  }
+}
+
+.cbt-sheet-handle {
+  width: 42px;
+  height: 5px;
+  border-radius: 999px;
+  background-color: var(--ui-border-strong);
+  margin: 0.55rem auto 0;
+}
+@media (min-width: 768px) {
+  .cbt-sheet-handle {
+    display: none;
+  }
+}
+
+.cbt-sheet-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-bottom: 0.75rem;
+}
+.cbt-stat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.65rem;
+  border-radius: var(--ui-radius-pill);
+  font-size: 0.74rem;
+  font-weight: 700;
+  background-color: var(--ui-surface-subtle);
+  color: var(--ui-text-secondary);
+}
+.cbt-stat-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.cbt-stat-dot.is-answered { background-color: var(--ui-primary); }
+.cbt-stat-dot.is-ragu { background-color: var(--ui-warning); }
+.cbt-stat-dot.is-empty { background-color: var(--ui-border-strong); }
+
+/* Enhance server-generated #konten-modal number buttons cleanly */
+#konten-modal {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 0.45rem;
+}
+#konten-modal > [id^="box"] {
+  position: relative;
+  transition: transform 120ms ease;
+}
+#konten-modal > [id^="box"].cbt-is-current > button,
+#konten-modal > [id^="box"].cbt-is-current > a {
+  box-shadow: 0 0 0 3px var(--ui-accent);
+  border-color: var(--ui-accent) !important;
+}
+#konten-modal > [id^="box"].cbt-is-ragu > button,
+#konten-modal > [id^="box"].cbt-is-ragu > a {
+  background-color: #f59e0b !important;
+  border-color: #d97706 !important;
+  color: #ffffff !important;
+}
+#konten-modal > [id^="box"].cbt-is-ragu::after {
+  content: '?';
+  position: absolute;
+  top: -5px;
+  left: -4px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #ea580c;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 18px;
+  text-align: center;
+  border: 1.5px solid #ffffff;
+  pointer-events: none;
+}
+#konten-modal > [id^="box"].cbt-filter-hidden {
+  display: none !important;
+}

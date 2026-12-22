@@ -20,16 +20,17 @@
             <div class="container-fluid h-100">
                 <div class="row h-100 justify-content-center">
                     <div class="col-md-8 col-lg-6">
-                        <div class="card my-shadow">
+                        <div class="card card-primary my-shadow">
                             <div class="card-body">
                                 <?php
-                                //var_dump($pengawas);
                                 if ($support && $valid) : ?>
-                                    <h3 class="text-center">KONFIRMASI</h3>
-                                    <h5 class="text-center">
-                                        <b><?= $bank->kode_jenis . ' | ' . $bank->tahun . ' | ' . $bank->smt ?></b>
-                                    </h5>
-                                    <br>
+                                    <div class="text-center mb-3">
+                                        <span class="badge mb-2" style="background: var(--ui-accent-soft); color: var(--ui-accent); font-weight: 700; padding: 0.3rem 0.75rem; border-radius: 999px;">
+                                            <?= $bank->kode_jenis . ' • ' . $bank->tahun . ' • ' . $bank->smt ?>
+                                        </span>
+                                        <h3 class="font-weight-bold mb-0" style="font-size: 1.35rem;">Konfirmasi Peserta Ujian</h3>
+                                        <p class="text-muted small mb-0 mt-1">Periksa detail ujian berikut sebelum menekan tombol Mulai.</p>
+                                    </div>
                                     <?php
                                     $jk = json_decode(json_encode($bank->bank_kelas));
                                     $jumlahKelas = json_decode(json_encode(unserialize($jk ?? '')));
@@ -47,83 +48,65 @@
                                             }
                                         }
                                     }
-
+                                    $totalSoal = $bank->tampil_pg + $bank->tampil_kompleks + $bank->tampil_jodohkan + $bank->tampil_isian + $bank->tampil_esai;
                                     ?>
                                     <?= form_open('', array('id' => 'konfir')) ?>
                                     <input type="hidden" name="siswa" value="<?= $siswa->id_siswa ?>">
                                     <input type="hidden" name="jadwal" value="<?= $bank->id_jadwal ?>">
                                     <input type="hidden" name="bank" value="<?= $bank->id_bank ?>">
-                                    <ul class="list-group list-group-unbordered">
-                                        <li class="list-group-item p-1"> Mata Pelajaran
-                                            <span class="float-right"><b><?= $bank->nama_mapel ?></b></span>
-                                        </li>
-                                        <!--
-                                        <li class="list-group-item p-1"> Guru
-                                            <span class="float-right"><b><?= $bank->nama_guru ?></b></span>
-                                        </li>
-                                        -->
-                                        <li class="list-group-item p-1"> Kelas
-                                            <span class="float-right"><b><?= $kelasbank ?></b></span>
-                                        </li>
-                                        <li class="list-group-item p-1"> Durasi Waktu
-                                            <span class="float-right"><b><?= $bank->durasi_ujian ?> Menit</b></span>
-                                        </li>
-                                        <!--
-									<li class="list-group-item p-1"> Status
-										<span class="float-right">
-											<b><?= ($bank->status === '0') ? 'Non Aktif' : 'Aktif' ?></b>
-										</span>
-									</li>
-									-->
-                                        <li class="list-group-item p-1"> Jumlah Soal
-                                            <span class="float-right">
-											<b><?= $bank->tampil_pg + $bank->tampil_kompleks + $bank->tampil_jodohkan + $bank->tampil_isian + $bank->tampil_esai ?></b>
-										</span>
-                                        </li>
-                                        <?php if ($bank->token === '1') : ?>
-                                            <li class="list-group-item p-1"><span
-                                                        class="text-danger"><b>Token</b></span>
-                                                <div class="float-right" style="width: 100px">
-                                                    <input type='text' id="input-token" class="form-control form-control-sm text-center" name='token'
-                                                           placeholder="Token"/>
-                                                </div>
-                                            </li>
-                                        <?php endif; ?>
-                                    </ul>
 
-                                    <div class="alert alert-default-info">
-                                        <h5>Pengawas Ujian:</h5>
-                                        <ul>
-                                            <?php
-                                            foreach ($pengawas as $pws) :?>
+                                    <div class="cbt-info-grid mb-3">
+                                        <div class="cbt-info-item" style="grid-column: span 2;">
+                                            <div class="cbt-info-item-label">Mata Pelajaran</div>
+                                            <div class="cbt-info-item-value" style="font-family: var(--ui-font-sans);"><?= $bank->nama_mapel ?></div>
+                                        </div>
+                                        <div class="cbt-info-item">
+                                            <div class="cbt-info-item-label">Durasi</div>
+                                            <div class="cbt-info-item-value"><?= $bank->durasi_ujian ?> Menit</div>
+                                        </div>
+                                        <div class="cbt-info-item">
+                                            <div class="cbt-info-item-label">Jumlah Soal</div>
+                                            <div class="cbt-info-item-value"><?= $totalSoal ?> Soal</div>
+                                        </div>
+                                        <div class="cbt-info-item" style="grid-column: span 2;">
+                                            <div class="cbt-info-item-label">Kelas</div>
+                                            <div class="cbt-info-item-value" style="font-family: var(--ui-font-sans); font-size: 0.84rem;"><?= $kelasbank ?></div>
+                                        </div>
+                                    </div>
+
+                                    <?php if ($bank->token === '1') : ?>
+                                        <div class="mb-3">
+                                            <label for="input-token" class="font-weight-bold d-block text-center mb-2" style="color: var(--ui-accent); font-size: 0.85rem;">
+                                                <i class="fas fa-key mr-1"></i>Masukkan Token Ujian
+                                            </label>
+                                            <input type="text" id="input-token" class="form-control ui-token-input" name="token" placeholder="TOKEN" autocomplete="off" autocapitalize="characters"/>
+                                        </div>
+                                    <?php endif; ?>
+
+                                    <div class="alert alert-default-info mb-3" style="font-size: 0.86rem;">
+                                        <div class="font-weight-bold mb-1"><i class="fas fa-user-shield mr-1"></i>Pengawas Ujian:</div>
+                                        <ul class="pl-3 mb-0">
+                                            <?php foreach ($pengawas as $pws) :?>
                                                 <li><?= $pws->nama_guru ?></li>
                                             <?php endforeach; ?>
                                         </ul>
                                     </div>
-                                    <br>
-                                    <span class="float-right" data-toggle="tooltip" title="MULAI">
-                                        <button id="load-soal" type="submit" class="btn btn-success">MULAI</button>
-                                    </span>
+
+                                    <button id="load-soal" type="submit" class="btn btn-accent btn-lg btn-block" data-toggle="tooltip" title="MULAI">
+                                        <i class="fas fa-play-circle"></i> MULAI UJIAN
+                                    </button>
                                     <?= form_close(); ?>
 
                                 <?php elseif (!$valid) : ?>
-                                    <div class="alert alert-default-danger text-center p-2">
-                                        <h3><i class="icon fas fa-ban"></i> WARNING..!!</h3>
-                                        <div class="text-lg">
-                                            Ujian tidak bisa dilanjutkan
-                                            <br>
-                                            hubungi proktor
-                                        </div>
+                                    <div class="alert alert-default-danger text-center p-3 mb-2">
+                                        <h4 class="font-weight-bold"><i class="icon fas fa-ban"></i> Ujian Dibatasi</h4>
+                                        <div>Ujian tidak bisa dilanjutkan. Silakan hubungi proktor untuk reset izin.</div>
                                     </div>
-                                <small>Refresh halaman ini jika sudah diizinkan</small>
+                                    <p class="text-center text-muted small mb-0">Refresh halaman ini setelah diizinkan oleh proktor.</p>
                                 <?php elseif (!$support): ?>
-                                    <div class="alert alert-default-danger text-center p-2">
-                                        <h3><i class="icon fas fa-ban"></i> WARNING..!!</h3>
-                                        <div class="text-lg">
-                                            Browser yang digunakan tidak mendukung
-                                            <br>
-                                            silahkan gunakan browser lain dengan versi terbaru
-                                        </div>
+                                    <div class="alert alert-default-danger text-center p-3 mb-0">
+                                        <h4 class="font-weight-bold"><i class="icon fas fa-ban"></i> Browser Tidak Didukung</h4>
+                                        <div>Silakan gunakan Google Chrome atau Mozilla Firefox versi terbaru.</div>
                                     </div>
                                 <?php endif; ?>
                             </div>

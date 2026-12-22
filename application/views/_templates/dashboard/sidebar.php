@@ -1,7 +1,7 @@
 <!-- Main Sidebar Container -->
-<aside class="main-sidebar sidebar-light-teal my-shadow">
+<aside class="main-sidebar modern-sidebar sidebar-light-teal my-shadow">
     <!-- Brand Logo -->
-    <a href="<?= base_url(); ?>" class="brand-link bg-white">
+    <a href="<?= base_url(); ?>" class="brand-link">
         <?php $logo_app = $setting->logo_kiri == null ? base_url() . 'assets/img/favicon.png' : base_url() . $setting->logo_kiri; ?>
         <img src="<?= $logo_app ?>" alt="App Logo" class="brand-image"
              style="opacity: .8">

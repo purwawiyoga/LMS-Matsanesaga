@@ -1,37 +1,57 @@
 <!-- Content Wrapper. Contains page content -->
-<div class="content-wrapper bg-white">
-    <section class="content-header p-0 d-flex align-items-end"
-             style="height: 400px; background: url('<?= base_url('assets/img/wall2.png') ?>')">
-        <div class="container-fluid pl-0 pr-0 pb-0 pt-4" style="background-color: rgba(255,255,255,0.7)">
-            <div class="row m-0">
+<div class="content-wrapper">
+    <section class="content-header p-0">
+        <div class="ui-dash-hero">
+            <div class="d-flex flex-wrap align-items-center justify-content-between" style="gap: 0.75rem;">
+                <div>
+                    <h1 class="ui-dash-hero-title">Dashboard Administrator</h1>
+                    <p class="ui-dash-hero-sub">Pantau ringkasan akademik, jadwal hari ini, dan pelaksanaan ujian CBT secara langsung.</p>
+                </div>
+                <span class="badge" style="background: rgba(255,255,255,0.16); color: #fff; padding: 0.45rem 0.85rem; border-radius: 999px; font-weight: 600;">
+                    <i class="far fa-calendar-alt mr-1"></i><?= buat_tanggal(date('D, d M Y')) ?>
+                </span>
+            </div>
+        </div>
+        <div class="ui-kpi-grid">
+            <div class="row">
                 <?php
                 $hiddenInfoUrls = ['dataekstra', 'datajurusan', 'dataalumni', 'rapor', 'bukurapor', 'pengumuman'];
+                $toneMap = [
+                    'bg-blue' => '', 'blue' => '',
+                    'bg-green' => 'tone-success', 'green' => 'tone-success', 'success' => 'tone-success',
+                    'bg-yellow' => 'tone-warning', 'yellow' => 'tone-warning', 'warning' => 'tone-warning',
+                    'bg-red' => 'tone-danger', 'red' => 'tone-danger', 'danger' => 'tone-danger',
+                    'bg-orange' => 'tone-accent', 'orange' => 'tone-accent',
+                    'bg-cyan' => 'tone-info', 'cyan' => 'tone-info', 'info' => 'tone-info', 'teal' => 'tone-info',
+                    'bg-purple' => 'tone-purple', 'purple' => 'tone-purple', 'indigo' => 'tone-purple'
+                ];
                 foreach ($info_box as $info) :
                     $infoUrlKey = strtolower(trim((string) ($info->url ?? ''), '/'));
                     if (in_array($infoUrlKey, $hiddenInfoUrls, true)) {
                         continue;
                     }
+                    $tone = $toneMap[$info->box ?? ''] ?? '';
                     ?>
-                    <div class="col-md-2 col-3">
-                        <div class="shadow small-box bg-<?= $info->box ?>">
-                            <div class="inner">
-                                <h5 class="mb-0"><b><?= $info->total; ?></b></h5>
-                                <span><?= $info->title; ?></span>
+                    <div class="col-6 col-sm-4 col-lg-2 mb-3">
+                        <a href="<?= base_url() . $info->url ?>" class="ui-kpi-card <?= $tone ?>">
+                            <div class="ui-kpi-top">
+                                <div>
+                                    <div class="ui-kpi-value"><?= $info->total; ?></div>
+                                    <div class="ui-kpi-label"><?= $info->title; ?></div>
+                                </div>
+                                <span class="ui-kpi-icon">
+                                    <i class="fa fa-<?= $info->icon ?>"></i>
+                                </span>
                             </div>
-                            <div class="icon">
-                                <i class="fa fa-<?= $info->icon ?>" style="top: 5px"></i>
-                            </div>
-                            <a href="<?= base_url() . $info->url ?>" class="small-box-footer">
-                                Detail <i class="fa fa-arrow-circle-right"></i>
-                            </a>
-                        </div>
+                            <span class="ui-kpi-link">Detail <i class="fas fa-arrow-right"></i></span>
+                        </a>
                     </div>
                 <?php endforeach; ?>
             </div>
         </div>
     </section>
     <!-- Main content -->
-    <section class="content mt-4">
+    <section class="content mt-2">
         <div class="container-fluid">
             <div class="row">
                 <div class="col-md-4">

@@ -25,14 +25,26 @@ if (isset($jadwal_kbm)) {
 
             <div class="row">
                 <div class="col-12">
-                    <div class="card my-shadow">
-                        <div class="card-header">
-                            <h5 class="text-center">
-                                Jadwal Pelajaran Kelas <?= $siswa->nama_kelas ?>
-                                <br>Tahun Pelajaran <?= $tp_active->tahun ?> Semester <?= $smt_active->smt ?>
-                            </h5>
+                    <div class="card card-primary my-shadow">
+                        <div class="card-header d-flex flex-wrap align-items-center justify-content-between" style="gap: 0.5rem;">
+                            <div class="card-title mb-0 d-flex align-items-center" style="gap: 0.5rem;">
+                                <i class="fas fa-calendar-alt" style="color: var(--ui-primary);"></i>
+                                <span>Jadwal Pelajaran <?= $siswa->nama_kelas ?></span>
+                            </div>
+                            <span class="badge" style="background: var(--ui-primary-soft); color: var(--ui-primary); font-weight: 700; padding: 0.35rem 0.65rem; border-radius: 999px;">
+                                TP <?= $tp_active->tahun ?> &bull; Smt <?= $smt_active->smt ?>
+                            </span>
                         </div>
                         <div class="card-body">
+                            <div id="jadwal-day-filter" class="siswa-filter-chips mb-3 d-md-none" role="tablist" aria-label="Filter Hari">
+                                <button type="button" class="ui-chip is-active" data-day-col="all">Semua</button>
+                                <button type="button" class="ui-chip" data-day-col="1">Sen</button>
+                                <button type="button" class="ui-chip" data-day-col="2">Sel</button>
+                                <button type="button" class="ui-chip" data-day-col="3">Rab</button>
+                                <button type="button" class="ui-chip" data-day-col="4">Kam</button>
+                                <button type="button" class="ui-chip" data-day-col="5">Jum</button>
+                                <button type="button" class="ui-chip" data-day-col="6">Sab</button>
+                            </div>
                             <?php
                             if (isset($jadwal_mapel)) :
                                 foreach ($jadwal_mapel as $k) {
@@ -77,22 +89,20 @@ if (isset($jadwal_kbm)) {
                                             if (in_array($jamke, $arrIst)) :
                                                 $jamSampai->add(new DateInterval('PT' . $arrDur[$jamke] . 'M'));
                                                 ?>
-                                                <tr class="jam bg-gradient-fuchsia" data-jamke="<?= $jamke ?>">
-                                                    <td class="align-middle text-center">
-                                                        <?= $jamMulai->format('H:i') ?>
-                                                        - <?= $jamSampai->format('H:i') ?>
+                                                <tr class="jam" data-jamke="<?= $jamke ?>" data-time-range="<?= $jamMulai->format('H:i') ?> - <?= $jamSampai->format('H:i') ?>" style="background: var(--ui-accent-soft);">
+                                                    <td class="align-middle text-center ui-mono font-weight-bold">
+                                                        <?= $jamMulai->format('H:i') ?> - <?= $jamSampai->format('H:i') ?>
                                                     </td>
-                                                    <td colspan="6" class="align-middle text-center p-0">ISTIRAHAT</td>
+                                                    <td colspan="6" class="align-middle text-center font-weight-bold js-live-slot-target" style="color: var(--ui-accent);">ISTIRAHAT</td>
                                                 </tr>
                                                 <?php
                                                 $jamMulai->add(new DateInterval('PT' . $arrDur[$jamke] . 'M'));
                                             else :
                                                 $jamSampai->add(new DateInterval('PT' . $jadwal_kbm->kbm_jam_pel . 'M'));
                                                 ?>
-                                                <tr class="jam" data-jamke="<?= $jamke ?>">
-                                                    <td class="align-middle text-center bg-gradient-primary">
-                                                        <?= $jamMulai->format('H:i') ?>
-                                                        - <?= $jamSampai->format('H:i') ?>
+                                                <tr class="jam" data-jamke="<?= $jamke ?>" data-time-range="<?= $jamMulai->format('H:i') ?> - <?= $jamSampai->format('H:i') ?>">
+                                                    <td class="align-middle text-center ui-mono font-weight-bold" style="background: var(--ui-primary-soft); color: var(--ui-primary); white-space: nowrap;">
+                                                        <?= $jamMulai->format('H:i') ?> - <?= $jamSampai->format('H:i') ?>
                                                     </td>
                                                     <?php
                                                     if (isset($arrRes[$jamke])) :

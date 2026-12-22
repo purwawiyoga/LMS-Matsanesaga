@@ -16,29 +16,23 @@ $ada_nilai = $logs != null && $logs->nilai != null && $logs->nilai != '0';
         <div class="container">
             <div class="row">
                 <div class="col-12">
-                    <div class="card my-shadow mt-5">
-                        <div class="card-header">
-                            <div class="media card-title" style="line-height: 1.2">
+                    <div class="card card-primary my-shadow mt-3">
+                        <div class="card-header d-flex flex-wrap align-items-center justify-content-between" style="gap: 0.75rem;">
+                            <div class="media card-title mb-0" style="line-height: 1.25;">
                                 <?php
                                 $avatar = $materi->foto == null ? 'assets/img/guru.png' : $materi->foto;
                                 ?>
-                                <img class="img-circle media-left" src="<?= base_url($avatar) ?>" width="60"
-                                     height="60"/>
-                                <div class="media-body ml-4">
-                                    <span class="text-lg"><b><?= $materi->nama_guru ?></b></span>
-                                    <br/>
-                                    <span> <?= $materi->nama_mapel ?> </span>
-                                    <br/>
-                                    <span>Kelas <?= $siswa->nama_kelas ?> </span>
+                                <img class="img-circle media-left" src="<?= base_url($avatar) ?>" width="54" height="54" style="object-fit: cover; border: 2px solid var(--ui-border);"/>
+                                <div class="media-body ml-3">
+                                    <div class="font-weight-bold" style="font-size: 1rem; color: var(--ui-text);"><?= $materi->nama_guru ?></div>
+                                    <div class="text-muted small"><?= $materi->nama_mapel ?> &bull; Kelas <?= $siswa->nama_kelas ?></div>
                                 </div>
                             </div>
-                            <div class="card-tools pl-3 pr-3 pb-1 pt-1 text-center alert alert-default-info m-0"
-                                 style="line-height: 1">
-                                Nilai
-                                <br>
-                                <span style="font-size: 28pt">
-                                <?= $ada_nilai ? $logs->nilai : '' ?>
-                                </span>
+                            <div class="text-center px-3 py-2" style="background: var(--ui-primary-soft); border-radius: 14px; min-width: 82px;">
+                                <div class="small font-weight-bold" style="color: var(--ui-primary);">NILAI</div>
+                                <div class="ui-mono font-weight-bold" style="font-size: 1.75rem; line-height: 1.1; color: var(--ui-primary);">
+                                    <?= $ada_nilai ? $logs->nilai : '-' ?>
+                                </div>
                             </div>
                         </div>
                         <?php
@@ -66,8 +60,8 @@ $ada_nilai = $logs != null && $logs->nilai != null && $logs->nilai != '0';
                                     </div>
                                 </div>
                             <?php endif; ?>
-                            <h3 class="text-center"><?= $materi->judul_materi ?></h3>
-                            <div class="text-justify"><?= $isi_materi ?></div>
+                            <h3 class="text-center font-weight-bold mb-3" style="font-size: 1.35rem;"><?= $materi->judul_materi ?></h3>
+                            <div class="siswa-reading-body text-justify"><?= $isi_materi ?></div>
                         </div>
                     </div>
                 </div>

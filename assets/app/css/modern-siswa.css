@@ -1,0 +1,651 @@
+/* ==========================================================================
+   GarudaCBT Portal Siswa — Mobile-First Shell & LMS Components
+   ========================================================================== */
+
+body.siswa-modern-shell {
+  background-color: var(--ui-bg);
+  color: var(--ui-text);
+  overflow-x: hidden;
+}
+
+body.siswa-modern-shell .content-wrapper {
+  margin-top: 0 !important;
+  padding-top: 62px !important;
+  min-height: 100vh;
+}
+
+/* Override legacy fixed-height bgx.jpg sticky/overlap pattern cleanly */
+body.siswa-modern-shell .sticky {
+  display: block;
+  position: relative;
+  top: auto;
+  padding: 0;
+  background: var(--ui-gradient-brand);
+  background-image: var(--ui-gradient-brand);
+  height: 112px;
+  border-bottom: 3px solid var(--ui-accent);
+}
+body.siswa-modern-shell .sticky::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 85% 20%, rgba(255, 255, 255, 0.14), transparent 40%),
+    radial-gradient(circle at 10% 90%, rgba(249, 115, 22, 0.18), transparent 40%);
+  pointer-events: none;
+}
+
+body.siswa-modern-shell .content.overlap {
+  margin-top: -92px;
+  position: relative;
+  z-index: 2;
+  padding: 0 0.85rem 2rem !important;
+}
+@media (min-width: 768px) {
+  body.siswa-modern-shell .content.overlap {
+    padding: 0 1.25rem 2.5rem !important;
+  }
+}
+
+/* Top Navbar
+   -------------------------------------------------------------------------- */
+.siswa-navbar.main-header.navbar {
+  background: var(--ui-navbar-bg) !important;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--ui-border) !important;
+  box-shadow: var(--ui-shadow-xs) !important;
+  height: 62px;
+  min-height: 62px;
+  padding: 0 0.75rem;
+  z-index: 1035;
+}
+@media (min-width: 768px) {
+  .siswa-navbar.main-header.navbar {
+    padding: 0 1.25rem;
+  }
+}
+
+.siswa-nav-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  line-height: 1.15;
+  min-width: 0;
+}
+.siswa-nav-title {
+  font-size: 0.98rem;
+  font-weight: 800;
+  color: var(--ui-text);
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 52vw;
+}
+.siswa-nav-meta {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--ui-text-muted);
+  white-space: nowrap;
+}
+
+.siswa-btn-back {
+  min-height: 36px;
+  height: 36px;
+  padding: 0 0.75rem;
+  border-radius: var(--ui-radius-pill);
+  background-color: var(--ui-primary-soft) !important;
+  border: 1px solid var(--ui-primary-ring) !important;
+  color: var(--ui-primary) !important;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+.siswa-btn-back:hover {
+  background-color: var(--ui-primary) !important;
+  color: #ffffff !important;
+}
+
+.siswa-btn-logout {
+  min-height: 36px;
+  height: 36px;
+  padding: 0 0.7rem;
+  border-radius: var(--ui-radius-pill);
+  background-color: var(--ui-danger-soft) !important;
+  border: 1px solid rgba(239, 68, 68, 0.25) !important;
+  color: var(--ui-danger) !important;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+.siswa-btn-logout:hover {
+  background-color: var(--ui-danger) !important;
+  color: #ffffff !important;
+}
+
+/* Student Identity Banner (top.php)
+   -------------------------------------------------------------------------- */
+.siswa-profile-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  background-color: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-xl);
+  padding: 0.95rem 1.15rem;
+  margin-bottom: 1.1rem;
+  box-shadow: var(--ui-shadow-md);
+}
+.siswa-profile-avatar {
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 3px solid var(--ui-surface);
+  box-shadow: 0 0 0 2px var(--ui-primary), 0 4px 12px rgba(37, 99, 235, 0.2);
+  flex-shrink: 0;
+  background-color: var(--ui-surface-subtle);
+}
+@media (min-width: 768px) {
+  .siswa-profile-banner {
+    padding: 1.1rem 1.35rem;
+    gap: 1.1rem;
+  }
+  .siswa-profile-avatar {
+    width: 68px;
+    height: 68px;
+  }
+}
+.siswa-profile-info {
+  min-width: 0;
+  flex: 1;
+}
+.siswa-profile-greeting {
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ui-text-muted);
+  margin-bottom: 1px;
+}
+.siswa-profile-name {
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--ui-text);
+  line-height: 1.25;
+  margin: 0 0 0.35rem;
+  word-break: break-word;
+}
+.siswa-profile-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.siswa-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.2rem 0.55rem;
+  border-radius: var(--ui-radius-pill);
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.siswa-pill-nis {
+  font-family: var(--ui-font-mono);
+  background-color: var(--ui-primary-soft);
+  color: var(--ui-primary);
+}
+.siswa-pill-kelas {
+  background-color: var(--ui-accent-soft);
+  color: var(--ui-accent);
+}
+
+/* Dashboard Menu Tiles
+   -------------------------------------------------------------------------- */
+.siswa-menu-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.85rem 0.45rem;
+  background-color: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-md);
+  text-decoration: none !important;
+  color: var(--ui-text) !important;
+  height: 100%;
+  transition: transform var(--ui-transition), border-color var(--ui-transition), box-shadow var(--ui-transition), background-color var(--ui-transition);
+}
+.siswa-menu-tile:hover {
+  transform: translateY(-3px);
+  border-color: var(--ui-primary-ring);
+  box-shadow: var(--ui-shadow-md);
+  background-color: var(--ui-surface);
+}
+.siswa-menu-tile:active {
+  transform: scale(0.96);
+}
+.siswa-menu-icon-wrap {
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+  background-color: var(--ui-surface-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+  transition: background-color var(--ui-transition);
+}
+.siswa-menu-tile:hover .siswa-menu-icon-wrap {
+  background-color: var(--ui-primary-soft);
+}
+.siswa-menu-icon-wrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.siswa-menu-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--ui-text-secondary);
+  text-align: center;
+  line-height: 1.25;
+}
+
+/* LMS Filter Bar & Week Scroll Pills
+   -------------------------------------------------------------------------- */
+.siswa-filter-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  margin-bottom: 1rem;
+  padding: 0.75rem;
+  background-color: var(--ui-surface-subtle);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-md);
+}
+@media (min-width: 768px) {
+  .siswa-filter-bar {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+}
+.siswa-filter-search {
+  position: relative;
+  flex: 1;
+  max-width: 320px;
+}
+.siswa-filter-search i {
+  position: absolute;
+  left: 0.75rem;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--ui-text-muted);
+  font-size: 0.85rem;
+  pointer-events: none;
+}
+.siswa-filter-search input {
+  padding-left: 2.2rem;
+  min-height: 36px;
+  font-size: 0.84rem;
+}
+.siswa-filter-chips {
+  display: flex;
+  gap: 0.4rem;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+.siswa-filter-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.siswa-week-pills {
+  flex-wrap: nowrap !important;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  gap: 0.45rem;
+  padding-bottom: 0.45rem;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+.siswa-week-pills::-webkit-scrollbar {
+  display: none;
+}
+.siswa-week-pills .nav-item {
+  scroll-snap-align: start;
+  flex-shrink: 0;
+}
+.siswa-week-pills .nav-link {
+  min-width: 76px;
+  text-align: center;
+  padding: 0.45rem 0.65rem;
+  font-size: 0.76rem;
+  line-height: 1.3;
+  border: 1px solid var(--ui-border);
+  background-color: var(--ui-surface);
+}
+
+/* Learning Cards (Materi / Tugas) & Exam Cards (CBT)
+   -------------------------------------------------------------------------- */
+.lms-slot-card,
+.cbt-exam-card {
+  background-color: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-md);
+  overflow: hidden;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  transition: transform var(--ui-transition), box-shadow var(--ui-transition), border-color var(--ui-transition);
+}
+.lms-slot-card:hover,
+.cbt-exam-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--ui-shadow-md);
+  border-color: var(--ui-primary-ring);
+}
+.lms-slot-head,
+.cbt-exam-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.65rem 0.9rem;
+  background-color: var(--ui-surface-subtle);
+  border-bottom: 1px solid var(--ui-border);
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+.lms-slot-time {
+  font-family: var(--ui-font-mono);
+  color: var(--ui-text-muted);
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+.lms-slot-body,
+.cbt-exam-body {
+  padding: 0.95rem;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.lms-slot-body.is-materi {
+  border-left: 4px solid var(--ui-primary);
+}
+.lms-slot-body.is-tugas {
+  border-left: 4px solid var(--ui-accent);
+}
+.cbt-exam-card.state-ready .cbt-exam-body {
+  border-left: 4px solid var(--ui-accent);
+}
+.cbt-exam-card.state-ongoing .cbt-exam-body {
+  border-left: 4px solid var(--ui-warning);
+}
+.cbt-exam-card.state-done .cbt-exam-body {
+  border-left: 4px solid var(--ui-success);
+}
+.lms-slot-code {
+  font-family: var(--ui-font-mono);
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--ui-text);
+}
+.lms-slot-subject {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--ui-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lms-slot-meta {
+  font-size: 0.78rem;
+  color: var(--ui-text-muted);
+}
+.lms-slot-empty {
+  min-height: 120px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  padding: 1rem;
+  text-align: center;
+  color: var(--ui-text-muted);
+  font-size: 0.84rem;
+}
+.lms-slot-footer,
+.cbt-exam-footer {
+  padding: 0.65rem 0.9rem;
+  border-top: 1px solid var(--ui-border);
+  background-color: var(--ui-surface);
+}
+.lms-slot-footer .btn,
+.lms-slot-footer a,
+.cbt-exam-footer .btn,
+.cbt-exam-footer .status {
+  width: 100%;
+  border-radius: 10px;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  font-weight: 700;
+  font-size: 0.82rem;
+  text-decoration: none;
+}
+
+/* Info Grid for CBT Participant Info */
+.cbt-info-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.6rem;
+}
+.cbt-info-item {
+  background-color: var(--ui-surface-subtle);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  padding: 0.6rem 0.75rem;
+}
+.cbt-info-item-label {
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ui-text-muted);
+}
+.cbt-info-item-value {
+  font-family: var(--ui-font-mono);
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--ui-text);
+  margin-top: 2px;
+}
+
+/* Collapsible Exam Rules Accordion */
+.cbt-rules-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.75rem 1rem;
+  border-radius: var(--ui-radius-md);
+  background-color: var(--ui-danger-soft);
+  border: 1px solid rgba(239, 68, 68, 0.25);
+  color: var(--ui-text);
+  font-weight: 700;
+  font-size: 0.86rem;
+  cursor: pointer;
+}
+.cbt-rules-toggle i.fa-chevron-down {
+  transition: transform var(--ui-transition);
+}
+.cbt-rules-toggle[aria-expanded="true"] i.fa-chevron-down {
+  transform: rotate(180deg);
+}
+
+/* Mobile Token Input on Konfirmasi */
+.ui-token-input {
+  font-size: 1.35rem !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.22em !important;
+  text-transform: uppercase !important;
+  min-height: 52px !important;
+  border-radius: 12px !important;
+  border: 2px solid var(--ui-border-strong) !important;
+  text-align: center;
+}
+.ui-token-input:focus {
+  border-color: var(--ui-accent) !important;
+  box-shadow: 0 0 0 4px var(--ui-accent-ring) !important;
+}
+
+/* Reading Content (Materi/Tugas View) */
+.siswa-reading-body {
+  font-size: 0.98rem;
+  line-height: 1.72;
+  color: var(--ui-text);
+}
+.siswa-reading-body img {
+  max-width: 100% !important;
+  height: auto !important;
+  border-radius: 10px;
+}
+.siswa-reading-body table {
+  max-width: 100%;
+  display: block;
+  overflow-x: auto;
+}
+
+/* Schedule Today Column Highlight */
+#jadwal-pelajaran th.is-today-col {
+  background-color: var(--ui-accent) !important;
+  color: #ffffff !important;
+}
+#jadwal-pelajaran td.is-today-col {
+  background-color: var(--ui-accent-soft);
+  font-weight: 700;
+}
+
+/* Mobile Bottom Navigation Bar
+   -------------------------------------------------------------------------- */
+.siswa-bottom-nav {
+  display: none;
+}
+
+@media (max-width: 767.98px) {
+  body.siswa-has-bottom-nav:not(.is-cbt-exam):not(.is-cbt-mode) .siswa-bottom-nav {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 1030;
+    background-color: var(--ui-navbar-bg);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border-top: 1px solid var(--ui-border);
+    padding: 6px 4px max(8px, env(safe-area-inset-bottom));
+    box-shadow: 0 -6px 20px rgba(15, 23, 42, 0.08);
+  }
+
+  body.siswa-has-bottom-nav:not(.is-cbt-exam):not(.is-cbt-mode) .content-wrapper {
+    padding-bottom: 108px !important;
+  }
+}
+
+.siswa-bottom-nav-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 5px 2px;
+  border-radius: 12px;
+  text-decoration: none !important;
+  color: var(--ui-text-muted);
+  font-size: 0.67rem;
+  font-weight: 600;
+  position: relative;
+  transition: color var(--ui-transition), background-color var(--ui-transition), transform 120ms ease;
+}
+.siswa-bottom-nav-item:active {
+  transform: scale(0.93);
+}
+.siswa-bottom-nav-item i {
+  font-size: 1.08rem;
+  line-height: 1;
+}
+.siswa-bottom-nav-item.is-active {
+  color: var(--ui-primary);
+  background-color: var(--ui-primary-soft);
+  font-weight: 700;
+}
+.siswa-bottom-nav-item.is-exam-accent::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  right: calc(50% - 14px);
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background-color: var(--ui-accent);
+  box-shadow: 0 0 0 2px var(--ui-surface);
+}
+
+/* Modern Slim Announcement Ticker
+   -------------------------------------------------------------------------- */
+.siswa-ticker {
+  background-color: var(--ui-surface);
+  border-top: 1px solid var(--ui-border);
+  color: var(--ui-text-secondary);
+  font-size: 0.82rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.42rem 0.75rem;
+  position: relative;
+  z-index: 1015;
+}
+.siswa-ticker-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.16rem 0.5rem;
+  border-radius: var(--ui-radius-pill);
+  background-color: var(--ui-accent-soft);
+  color: var(--ui-accent);
+  font-size: 0.68rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  flex-shrink: 0;
+}
+.siswa-ticker #running-text-siswa {
+  overflow: hidden;
+  flex: 1;
+  white-space: nowrap;
+}
+@media (max-width: 767.98px) {
+  body.siswa-has-bottom-nav:not(.is-cbt-exam):not(.is-cbt-mode) .siswa-ticker {
+    margin-bottom: 68px;
+  }
+}
+
+/* Announcement Modal / Comments polish in dark mode */
+[data-theme="dark"] .comment-text {
+  color: var(--ui-text);
+}
+[data-theme="dark"] .konten-pengumuman .media-body.bg-light {
+  background-color: var(--ui-surface-subtle) !important;
+  border-color: var(--ui-border) !important;
+}

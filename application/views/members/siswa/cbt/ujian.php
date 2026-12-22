@@ -7,100 +7,102 @@
  */
 ?>
 <div class="content-wrapper" style="margin-top: -1px;">
-    <div class="sticky">
-    </div>
-    <section class="content overlap pt-4">
-        <div class="container-fluid">
-            <div class="row mb-2">
-                <div class="col-6">
-                    <div class="info-box bg-transparent shadow-none">
-                        <img src="<?= base_url() ?>/assets/img/garuda_circle.png" width="60" height="60">
-                        <div class="info-box-content">
-                                <span class="text-white"
-                                      style="font-size: 24pt; line-height: 0.7;"><b>GarudaCBT</b></span>
-                            <span class="text-white">C B T   A p p l i c a t i o n</span>
-                        </div>
-                    </div>
-                </div>
-                <div class="col-6">
-                    <div class="float-right mt-2 d-none d-md-inline-block">
-                        <div class="float-right ml-4">
-                            <img src="<?= base_url() ?>/assets/app/img/ic_graduate.png" width="60" height="60">
-                        </div>
-                        <div class="float-left" style="line-height: 1.2">
-                            <span class="text-white"><b><?= $siswa->nama ?></b></span>
-                            <br>
-                            <span class="text-white"><?= $siswa->nis ?></span>
-                            <br>
-                            <span class="text-white"><?= $siswa->nama_kelas ?></span>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-        <div class="container"
+    <div class="sticky"></div>
+    <section class="content overlap">
+        <div class="cbt-exam-container"
              style="-moz-user-select: none; -webkit-user-select: none; -ms-user-select:none; user-select:none;-o-user-select:none;"
              unselectable="on">
-            <div class="row">
-                <div class="col-12">
-                    <div class="card my-shadow">
-                        <div class="card-header p-4">
-                            <div class="card-title">
-                                NOMOR:
-                                <div id="nomor-soal" class="btn bg-primary no-hover ml-2 text-lg"></div>
-                            </div>
-                            <div class="card-tools">
-                                <button class="btn btn-outline-danger btn-oval-sm no-hover">
-                                    <span class='mr-4 d-none d-md-inline-block'><b>Sisa Waktu</b></span>
-                                    <span id="timer" class="text-bold">00:00:00</span>
-                                </button>
-                                <button data-toggle="modal" data-target="#daftarModal"
-                                        class="btn btn-primary btn-oval-sm">
-                                    <span class="d-none d-md-inline-block mr-2"><b>Daftar Soal</b></span>
-                                    <i class="fa fa-th"></i>
-                                </button>
-                            </div>
+
+            <div class="cbt-meta-strip d-none d-md-flex">
+                <div class="cbt-meta-student">
+                    <i class="fas fa-user-graduate" style="color: var(--ui-primary);"></i>
+                    <strong><?= html_escape($siswa->nama) ?></strong>
+                    <span class="ui-mono text-muted">&bull; <?= html_escape($siswa->nis) ?></span>
+                </div>
+                <div>
+                    <span class="siswa-pill siswa-pill-kelas"><?= html_escape($siswa->nama_kelas) ?></span>
+                </div>
+            </div>
+
+            <div class="cbt-exam-card-shell">
+                <div class="cbt-sticky-header">
+                    <div class="cbt-header-row">
+                        <div class="cbt-soal-badge-group">
+                            <span class="cbt-soal-label">Soal</span>
+                            <div id="nomor-soal" class="cbt-nomor-pill">-</div>
+                            <span id="cbt-total-soal" class="cbt-total-label"></span>
                         </div>
-                        <div class="card-body p-3">
-                            <div class="zoom-tool-bar"></div>
-                            <div style="border: 1px solid; border-color: #D3D3D3;">
-                                <div class="konten-soal-jawab">
-                                    <div class="row p-2 mb-4 ml-1">
-                                        <div id="konten-soal" class="table-responsive"></div>
-                                    </div>
-                                    <?= form_open('jawab', array('id' => 'jawab')) ?>
-                                    <input type="hidden" name="siswa" value="<?= $siswa->id_siswa ?>">
-                                    <input type="hidden" name="jadwal" value="<?= $jadwal->id_jadwal ?>">
-                                    <input type="hidden" name="bank" value="<?= $jadwal->id_bank ?>">
-                                    <div class="row p-3">
-                                        <div id="konten-jawaban" class="col-12">
-                                        </div>
-                                    </div>
-                                    <?= form_close() ?>
-                                </div>
+
+                        <div class="cbt-header-actions">
+                            <div class="cbt-font-controls d-none d-sm-inline-flex" role="group" aria-label="Ukuran huruf soal">
+                                <button type="button" id="cbt-font-dec" class="cbt-font-btn" title="Perkecil huruf">A-</button>
+                                <button type="button" id="cbt-font-reset" class="cbt-font-btn" title="Ukuran standar">A</button>
+                                <button type="button" id="cbt-font-inc" class="cbt-font-btn" title="Perbesar huruf">A+</button>
                             </div>
-                        </div>
-                        <div class="card-footer">
-                            <div class="d-flex justify-content-between bd-highlight">
-                                <div class="bd-highlight">
-                                    <button class="btn btn-primary btn-oval-sm" id="prev" onclick="prevSoal()">
-                                        <i class="fa fa-arrow-circle-left"></i>
-                                        <span class="ml-2 d-none d-md-inline-block"><b>Soal Sebelumnya</b></span>
-                                    </button>
-                                </div>
-                                <div class="bd-highlight">
-                                    <button class="btn btn-oval-sm btn-danger btn-disabled d-none" id="timer-selesai" disabled></button>
-                                    <button class="btn btn-oval-sm" id="next" onclick="nextSoal()">
-                                        <span id="text-next" class="mr-2 d-none d-md-inline-block"></span>
-                                    </button>
-                                </div>
+                            <div id="cbt-timer-pill" class="cbt-timer-pill" aria-live="off">
+                                <i class="far fa-clock"></i>
+                                <span id="timer">00:00:00</span>
                             </div>
-                        </div>
-                        <div class="overlay" id="loading">
-                            <div class="spinner-grow"></div>
-                            <div class="pl-3">MEMUAT SOAL</div>
+                            <button type="button" data-toggle="modal" data-target="#daftarModal"
+                                    class="btn btn-primary btn-sm" style="height: 36px; border-radius: 999px; padding: 0 0.85rem;">
+                                <i class="fa fa-th"></i>
+                                <span class="d-none d-md-inline-block ml-1">Daftar Soal</span>
+                            </button>
                         </div>
                     </div>
+
+                    <div class="cbt-progress-wrap">
+                        <div class="cbt-progress-meta">
+                            <span id="cbt-progress-text">Memuat progres...</span>
+                            <span id="cbt-progress-pct" class="ui-mono">0%</span>
+                        </div>
+                        <div class="cbt-progress-track">
+                            <div id="cbt-progress-fill" class="cbt-progress-fill"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="cbt-sheet-paper">
+                    <div class="konten-soal-jawab">
+                        <div class="mb-4">
+                            <div id="konten-soal" class="table-responsive"></div>
+                        </div>
+                        <?= form_open('jawab', array('id' => 'jawab')) ?>
+                        <input type="hidden" name="siswa" value="<?= $siswa->id_siswa ?>">
+                        <input type="hidden" name="jadwal" value="<?= $jadwal->id_jadwal ?>">
+                        <input type="hidden" name="bank" value="<?= $jadwal->id_bank ?>">
+                        <div id="konten-jawaban"></div>
+                        <?= form_close() ?>
+                    </div>
+                </div>
+
+                <div class="cbt-sticky-footer">
+                    <button type="button" class="btn btn-outline-secondary" id="prev" onclick="prevSoal()">
+                        <i class="fa fa-arrow-left"></i>
+                        <span class="ml-1 d-none d-sm-inline-block">Sebelumnya</span>
+                    </button>
+
+                    <button type="button" class="btn btn-ragu" id="btn-ragu" aria-pressed="false">
+                        <i class="fas fa-flag"></i>
+                        <span class="js-ragu-label">Ragu</span>
+                    </button>
+
+                    <button type="button" data-toggle="modal" data-target="#daftarModal"
+                            class="btn btn-outline-secondary d-md-none" aria-label="Buka Daftar Soal">
+                        <i class="fa fa-th"></i>
+                    </button>
+
+                    <div>
+                        <button type="button" class="btn btn-danger btn-disabled d-none ui-mono" id="timer-selesai" disabled></button>
+                        <button type="button" class="btn btn-primary" id="next" onclick="nextSoal()">
+                            <span id="text-next" class="mr-1 d-none d-sm-inline-block"></span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="overlay" id="loading">
+                    <div class="spinner-border text-primary" role="status"></div>
+                    <div>Memuat soal...</div>
                 </div>
             </div>
         </div>
@@ -111,18 +113,31 @@
      aria-hidden="true">
     <div class="modal-dialog modal-lg modal-dialog-scrollable" role="document">
         <div class="modal-content">
+            <div class="cbt-sheet-handle" aria-hidden="true"></div>
             <div class="modal-header">
-                <h5 class="modal-title" id="daftarLabel">Daftar Nomor Soal</h5>
+                <h5 class="modal-title font-weight-bold" id="daftarLabel">Daftar Nomor Soal</h5>
                 <button type="button" class="close" data-dismiss="modal" aria-label="Close">
                     <span aria-hidden="true">&times;</span>
                 </button>
             </div>
             <div class="modal-body">
-                <div class="container-fluid" id="konten-modal">
+                <div class="cbt-sheet-summary">
+                    <span class="cbt-stat-pill"><span class="cbt-stat-dot is-answered"></span>Terjawab: <b id="cbt-count-answered" class="ui-mono">0</b></span>
+                    <span class="cbt-stat-pill"><span class="cbt-stat-dot is-ragu"></span>Ragu: <b id="cbt-count-ragu" class="ui-mono">0</b></span>
+                    <span class="cbt-stat-pill"><span class="cbt-stat-dot is-empty"></span>Belum: <b id="cbt-count-unanswered" class="ui-mono">0</b></span>
+                </div>
+                <div class="siswa-filter-chips mb-3">
+                    <button type="button" class="ui-chip is-active js-cbt-filter" data-filter="all">Semua</button>
+                    <button type="button" class="ui-chip js-cbt-filter" data-filter="unanswered">Belum Dijawab</button>
+                    <button type="button" class="ui-chip js-cbt-filter" data-filter="ragu">Ragu-ragu</button>
+                </div>
+                <div id="konten-modal"></div>
+                <div id="cbt-modal-empty" class="alert alert-default-secondary text-center mt-3 mb-0 d-none">
+                    Tidak ada nomor soal pada filter ini.
                 </div>
             </div>
             <div class="modal-footer">
-                <button type="button" class="btn btn-secondary" data-dismiss="modal">TUTUP</button>
+                <button type="button" class="btn btn-secondary btn-block d-md-inline-block w-md-auto" data-dismiss="modal">Tutup</button>
             </div>
         </div>
     </div>
@@ -139,7 +154,7 @@
 <script src="<?= base_url() ?>/assets/plugins/element-queries/ElementQueries.js"></script>
 <script src="<?= base_url() ?>/assets/plugins/element-queries/ResizeSensor.js"></script>
 <script src="<?= base_url() ?>/assets/plugins/katex/katex.min.js"></script>
-<script src="<?= base_url() ?>/assets/app/js/content-zoom-slider.js"></script>
+<script src="<?= base_url() ?>/assets/app/js/modern-cbt.js?v=20261222"></script>
 
 <script>
     var elem = document.documentElement;
@@ -233,9 +248,12 @@
             });
         });
 
-        $(".konten-soal-jawab").contentZoomSlider({
-            toolContainer: ".zoom-tool-bar",
-        });
+        if (window.GarudaCBTExam) {
+            window.GarudaCBTExam.init({
+                jadwalId: '<?= $jadwal->id_jadwal ?>',
+                siswaId: '<?= $siswa->id_siswa ?>'
+            });
+        }
 
         loadSoalNomor(1);
     });
@@ -533,12 +551,22 @@
         }
 
         arrSize = [];
+        if (window.GarudaCBTExam) {
+            window.GarudaCBTExam.syncQuestionState({
+                nomor: nomorSoal,
+                total: soalTotal,
+                terjawab: soalTerjawab
+            });
+        }
     }
 
     function setElapsed(durasi) {
         elapsed = durasi.lama_ujian == null || durasi.lama_ujian == '0' ? "00:00:00" : durasi.lama_ujian;
         createTimerCountdown(durasiUjian, elapsed.split(':'), function (isOver, remaining, onGoing) {
             $('#timer').html(remaining);
+            if (window.GarudaCBTExam) {
+                window.GarudaCBTExam.updateTimerState(remaining);
+            }
             elapsed = onGoing;
             if (isOver) {
                 $('#prev').attr('disabled', 'disabled');
@@ -721,6 +749,13 @@
 
         updateModal(jawaban_Alias);
         jsonJawaban = createJsonJawaban(jawaban_Alias, jawaban_Siswa);
+        if (window.GarudaCBTExam) {
+            window.GarudaCBTExam.syncQuestionState({
+                nomor: nomorSoal,
+                total: soalTotal,
+                terjawab: soalTerjawab
+            });
+        }
         console.log('getJawaban', jsonJawaban)
     }
 

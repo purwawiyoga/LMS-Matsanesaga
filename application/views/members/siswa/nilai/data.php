@@ -74,7 +74,7 @@
                             </div>
                         </div>
                         <div class="card-body">
-                            <div id='list-nilai-tugas'>
+                            <div id='list-nilai-tugas' class="table-responsive">
                                 <?php if (count($nilai_tugas) > 0): ?>
                                     <table class="table table-hover w-100" id="table-nilai-tugas" style="line-height: 1">
                                         <thead>
@@ -124,7 +124,7 @@
                             </div>
                         </div>
                         <div class="card-body">
-                            <div id='list-cbt'>
+                            <div id='list-cbt' class="table-responsive">
                                 <?php
                                 //echo '<pre>';
                                 //var_dump($kelass);
@@ -291,9 +291,9 @@
     var jadwals = JSON.parse('<?= json_encode($jadwal)?>');
 
     $(document).ready(function () {
-        $('#table-nilai-materi').DataTable();
-        $('#table-nilai-tugas').DataTable();
-        $('#table-nilai-ujian').DataTable();
+        $('#table-nilai-materi').DataTable({ responsive: true, autoWidth: false });
+        $('#table-nilai-tugas').DataTable({ responsive: true, autoWidth: false });
+        $('#table-nilai-ujian').DataTable({ responsive: true, autoWidth: false });
 
         $('#detail-nilai').on('show.bs.modal', function (e) {
             var tampilNilai = $(e.relatedTarget).data('tampil');

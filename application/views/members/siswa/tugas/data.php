@@ -34,13 +34,28 @@
                 }
                 ?>
                 <div class="col-12">
-                    <div class="card my-shadow">
-                        <div class="card-header">
-                            <h5 class="text-center">
-                                TUGAS HARI INI<br/><?= buat_tanggal(date('D, d M Y')) ?>
-                            </h5>
+                    <div class="card card-red my-shadow">
+                        <div class="card-header d-flex flex-wrap align-items-center justify-content-between" style="gap: 0.5rem;">
+                            <div class="card-title mb-0 d-flex align-items-center" style="gap: 0.5rem;">
+                                <i class="fas fa-tasks" style="color: var(--ui-accent);"></i>
+                                <span>TUGAS HARI INI</span>
+                            </div>
+                            <span class="badge" style="background: var(--ui-accent-soft); color: var(--ui-accent); font-weight: 700; padding: 0.35rem 0.65rem; border-radius: 999px;">
+                                <?= buat_tanggal(date('D, d M Y')) ?>
+                            </span>
                         </div>
                         <div class="card-body">
+                            <div class="siswa-filter-bar">
+                                <div class="siswa-filter-search">
+                                    <i class="fas fa-search"></i>
+                                    <input type="search" id="tugas-search" class="form-control" placeholder="Cari mapel, kode tugas, atau guru...">
+                                </div>
+                                <div class="siswa-filter-chips">
+                                    <button type="button" class="ui-chip is-active js-tugas-chip" data-filter="all">Semua</button>
+                                    <button type="button" class="ui-chip js-tugas-chip" data-filter="ada">Ada Tugas</button>
+                                    <button type="button" class="ui-chip js-tugas-chip" data-filter="kosong">Kosong</button>
+                                </div>
+                            </div>
                             <div class="row">
                                 <?php
                                 $jamMulai = new DateTime($kbm->kbm_jam_mulai);
@@ -49,111 +64,79 @@
                                 if (count($tugas) > 0) :
                                     for ($i = 0; $i < $kbm->kbm_jml_mapel_hari; $i++) :
                                         $jamke = $i + 1;
-                                        ?>
-
-                                        <div class="col-md-6 col-lg-4">
-                                            <div class="card border">
-                                                <?php if (in_array($jamke, $arrIst)) :
-                                                    $jamSampai->add(new DateInterval('PT' . $arrDur[$jamke] . 'M'));
-                                                    ?>
-                                                    <div class="card-header">
-                                                        <div class="card-title">
-                                                            <b>JAM KE <?= $jamke ?></b>
-                                                        </div>
-                                                        <div class="card-tools">
-                                                            <i class="fa fa-clock-o text-gray mr-1"></i>
-                                                            <?= $jamMulai->format('H:i') ?>
-                                                            s/d <?= $jamSampai->format('H:i') ?>
-                                                        </div>
+                                        if (in_array($jamke, $arrIst)) :
+                                            $jamSampai->add(new DateInterval('PT' . $arrDur[$jamke] . 'M'));
+                                            $timeRange = $jamMulai->format('H:i') . ' - ' . $jamSampai->format('H:i');
+                                            ?>
+                                            <div class="col-md-6 col-lg-4 mb-3 js-tugas-item" data-status="all" data-search="istirahat jam <?= $jamke ?>">
+                                                <div class="lms-slot-card jam" data-time-range="<?= $timeRange ?>">
+                                                    <div class="lms-slot-head">
+                                                        <span class="js-live-slot-target">Jam ke <?= $jamke ?></span>
+                                                        <span class="lms-slot-time"><i class="far fa-clock mr-1"></i><?= $timeRange ?></span>
                                                     </div>
-                                                    <div class="card-body p-0">
-                                                        <div class="text-center" style="min-height: 192px;">
-                                                            <br>
-                                                            <br>
-                                                            <br>
-                                                            <b>ISTIRAHAT</b>
-                                                        </div>
+                                                    <div class="lms-slot-empty">
+                                                        <span class="badge" style="background: var(--ui-accent-soft); color: var(--ui-accent); font-weight: 700; padding: 0.35rem 0.8rem;">ISTIRAHAT</span>
                                                     </div>
-                                                    <?php
-                                                    $jamMulai->add(new DateInterval('PT' . $arrDur[$jamke] . 'M'));
-                                                else :
-                                                    $jamSampai->add(new DateInterval('PT' . $kbm->kbm_jam_pel . 'M'));
-                                                    if (isset($tugas[$jamke]->id_materi)) :
-                                                        $tkelas = '';
-                                                        $arrkelas = unserialize($tugas[$jamke]->materi_kelas ?? '');
-
-                                                        foreach ($arrkelas as $k => $kls) {
-                                                            if ($k > 0) {
-                                                                $tkelas .= ', ';
-                                                            }
-                                                            $tkelas .= $kelas[$kls];
-                                                        } ?>
-                                                        <div class="card-header">
-                                                            <div class="card-title">
-                                                                <b>JAM KE <?= $jamke ?></b>
-                                                            </div>
-                                                            <div class="card-tools">
-                                                                <i class="fa fa-clock-o text-gray mr-1"></i>
-                                                                <?= $jamMulai->format('H:i') ?>
-                                                                s/d <?= $jamSampai->format('H:i') ?>
-                                                            </div>
-                                                        </div>
-                                                        <div class="card-body p-0">
-                                                            <div class="small-box bg-gradient-danger mb-0">
-                                                                <div class="inner">
-                                                                    <h3><?= $tugas[$jamke]->kode_materi ?></h3>
-                                                                    <span class="nama-mapel d-inline-block text-truncate"
-                                                                          style="width: 300px">
-                                                                <?= $tugas[$jamke]->nama_mapel ?></span>
-                                                                    <br>
-                                                                    <span><?= $tugas[$jamke]->nama_guru ?></span>
-                                                                    <br>
-                                                                    <span>Kelas: <?= $tkelas ?></span>
-                                                                </div>
-                                                                <div class="icon">
-                                                                    <i class="fas fa-book-open"></i>
-                                                                </div>
-                                                                <hr style="margin-top:0; margin-bottom: 0">
-
-                                                                <a href="<?= base_url('siswa/bukatugas/' . $tugas[$jamke]->id_kjm . '/' . $jamke) ?>"
-                                                                   class="small-box-footer p-2">BUKA TUGAS
-                                                                    <i class="fas fa-arrow-circle-right ml-3"></i><span
-                                                                            class="ml-2"></span>
-                                                                </a>
-                                                            </div>
-                                                        </div>
-                                                    <?php else: ?>
-                                                        <div class="card-header">
-                                                            <div class="card-title">
-                                                                <b>JAM KE <?= $jamke ?></b>
-                                                            </div>
-                                                            <div class="card-tools">
-                                                                <i class="fa fa-clock-o text-gray mr-1"></i>
-                                                                <?= $jamMulai->format('H:i') ?>
-                                                                s/d <?= $jamSampai->format('H:i') ?>
-                                                            </div>
-                                                        </div>
-                                                        <div class="card-body p-0">
-                                                            <div class="text-center" style="min-height: 192px;">
-                                                                <br>
-                                                                <br>
-                                                                <?= $tugas[$jamke]->nama_mapel ?>
-                                                                <p><b>Tidak ada tugas</b></p>
-                                                            </div>
-                                                        </div>
-                                                    <?php endif; ?>
-                                                    <?php
-                                                    $jamMulai->add(new DateInterval('PT' . $kbm->kbm_jam_pel . 'M'));
-                                                endif; ?>
+                                                </div>
                                             </div>
-                                        </div>
-                                    <?php endfor; ?>
-                                <?php else: ?>
-                                    <div class="col-12 alert alert-default-warning">
-                                        <div class="text-center">Belum ada jadwal pelajaran</div>
+                                            <?php
+                                            $jamMulai->add(new DateInterval('PT' . $arrDur[$jamke] . 'M'));
+                                        else :
+                                            $jamSampai->add(new DateInterval('PT' . $kbm->kbm_jam_pel . 'M'));
+                                            $timeRange = $jamMulai->format('H:i') . ' - ' . $jamSampai->format('H:i');
+                                            if (isset($tugas[$jamke]->id_materi)) :
+                                                $tkelas = '';
+                                                $arrkelas = unserialize($tugas[$jamke]->materi_kelas ?? '');
+                                                foreach ($arrkelas as $k => $kls) {
+                                                    if ($k > 0) $tkelas .= ', ';
+                                                    $tkelas .= $kelas[$kls];
+                                                }
+                                                $searchBlob = strtolower($tugas[$jamke]->kode_materi . ' ' . $tugas[$jamke]->nama_mapel . ' ' . $tugas[$jamke]->nama_guru);
+                                                ?>
+                                                <div class="col-md-6 col-lg-4 mb-3 js-tugas-item" data-status="ada" data-search="<?= html_escape($searchBlob) ?>">
+                                                    <div class="lms-slot-card jam" data-time-range="<?= $timeRange ?>">
+                                                        <div class="lms-slot-head">
+                                                            <span class="js-live-slot-target">Jam ke <?= $jamke ?></span>
+                                                            <span class="lms-slot-time"><i class="far fa-clock mr-1"></i><?= $timeRange ?></span>
+                                                        </div>
+                                                        <div class="lms-slot-body is-tugas">
+                                                            <div class="lms-slot-code"><?= $tugas[$jamke]->kode_materi ?></div>
+                                                            <div class="lms-slot-subject" title="<?= html_escape($tugas[$jamke]->nama_mapel) ?>"><?= $tugas[$jamke]->nama_mapel ?></div>
+                                                            <div class="lms-slot-meta"><i class="fas fa-chalkboard-teacher mr-1"></i><?= $tugas[$jamke]->nama_guru ?></div>
+                                                            <div class="lms-slot-meta"><i class="fas fa-users mr-1"></i>Kelas: <?= $tkelas ?></div>
+                                                        </div>
+                                                        <div class="lms-slot-footer">
+                                                            <a href="<?= base_url('siswa/bukatugas/' . $tugas[$jamke]->id_kjm . '/' . $jamke) ?>" class="btn btn-accent">
+                                                                BUKA TUGAS <i class="fas fa-arrow-right ml-1"></i>
+                                                            </a>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            <?php else: ?>
+                                                <div class="col-md-6 col-lg-4 mb-3 js-tugas-item" data-status="kosong" data-search="<?= html_escape(strtolower($tugas[$jamke]->nama_mapel ?? '')) ?>">
+                                                    <div class="lms-slot-card jam" data-time-range="<?= $timeRange ?>">
+                                                        <div class="lms-slot-head">
+                                                            <span class="js-live-slot-target">Jam ke <?= $jamke ?></span>
+                                                            <span class="lms-slot-time"><i class="far fa-clock mr-1"></i><?= $timeRange ?></span>
+                                                        </div>
+                                                        <div class="lms-slot-empty">
+                                                            <div class="font-weight-bold text-secondary"><?= $tugas[$jamke]->nama_mapel ?? '' ?></div>
+                                                            <div>Tidak ada tugas</div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            <?php endif;
+                                            $jamMulai->add(new DateInterval('PT' . $kbm->kbm_jam_pel . 'M'));
+                                        endif;
+                                    endfor; ?>
+                                    <div id="tugas-filter-empty" class="col-12 d-none">
+                                        <div class="alert alert-default-secondary text-center mb-0">Tidak ada tugas yang cocok dengan filter pencarian.</div>
                                     </div>
-                                <?php endif;
-                                ?>
+                                <?php else: ?>
+                                    <div class="col-12">
+                                        <div class="alert alert-default-warning text-center mb-0">Belum ada jadwal pelajaran</div>
+                                    </div>
+                                <?php endif; ?>
                             </div>
                         </div>
                     </div>
@@ -166,7 +149,7 @@
                             </h5>
                         </div>
                         <div class="card-body">
-                            <ul class="nav nav-pills mb-2" id="pills-tab" role="tablist">
+                            <ul class="nav nav-pills siswa-week-pills mb-3" id="pills-tab" role="tablist">
                                 <?php foreach ($week as $index => $tgl) :
                                     $active = $index == 0 ? 'active' : '';
                                     $selected = $index == 0 ? 'true' : 'false';
@@ -300,26 +283,14 @@
 
 <script>
     $(document).ready(function () {
-        //getMateri(senin);
-        var w = $(window).width();
-        setWidth(w);
-
-        $(window).on('resize', function () {
-            setWidth($(this).width());
-        });
-    });
-
-    function setWidth(width) {
-        let w;
-        if (width <= 750) {
-            w = '';
-        } else if (width <= 975) {
-            w = 300;
-        } else if (width <= 1182) {
-            w = 260;
-        } else {
-            w = 320;
+        if (window.GarudaUI) {
+            window.GarudaUI.initCardFilter({
+                searchInput: '#tugas-search',
+                chipSelector: '.js-tugas-chip',
+                itemSelector: '.js-tugas-item',
+                emptySelector: '#tugas-filter-empty'
+            });
+            window.GarudaUI.highlightActiveSchedule(document);
         }
-        $(".nama-mapel").css("width", w);
-    }
+    });
 </script>

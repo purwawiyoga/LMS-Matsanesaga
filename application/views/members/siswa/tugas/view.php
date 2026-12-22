@@ -15,26 +15,22 @@ $dataFileAttach = $log_selesai != null && $log_selesai->file != null ? unseriali
         <div class="container">
             <div class="row">
                 <div class="col-12">
-                    <div class="card my-shadow mt-5">
-                        <div class="card-header p-4">
-                            <div class="media" style="line-height: 1.2">
+                    <div class="card card-red my-shadow mt-3">
+                        <div class="card-header">
+                            <div class="media" style="line-height: 1.25;">
                                 <?php
                                 $avatar = $tugas->foto == null ? 'assets/img/guru.png' : $tugas->foto;
                                 ?>
-                                <img class="img-circle media-left" src="<?= base_url($avatar) ?>" width="60"
-                                     height="60"/>
-                                <div class="media-body ml-4">
-                                    <span class="text-lg"><b><?= $tugas->nama_guru ?></b></span>
-                                    <br/>
-                                    <span> <?= $tugas->nama_mapel ?> </span>
-                                    <br/>
-                                    <span>Kelas <?= $siswa->nama_kelas ?> </span>
+                                <img class="img-circle media-left" src="<?= base_url($avatar) ?>" width="54" height="54" style="object-fit: cover; border: 2px solid var(--ui-border);"/>
+                                <div class="media-body ml-3">
+                                    <div class="font-weight-bold" style="font-size: 1rem; color: var(--ui-text);"><?= $tugas->nama_guru ?></div>
+                                    <div class="text-muted small"><?= $tugas->nama_mapel ?> &bull; Kelas <?= $siswa->nama_kelas ?></div>
                                 </div>
                             </div>
                         </div>
                         <div class="card-body">
-                            <h3 class="text-center"><?= $tugas->judul_materi ?></h3>
-                            <div class="text-justify"><?= $tugas->isi_materi ?></div>
+                            <h3 class="text-center font-weight-bold mb-3" style="font-size: 1.35rem;"><?= $tugas->judul_materi ?></h3>
+                            <div class="siswa-reading-body text-justify"><?= $tugas->isi_materi ?></div>
                         </div>
                     </div>
                 </div>
@@ -50,8 +46,8 @@ $dataFileAttach = $log_selesai != null && $log_selesai->file != null ? unseriali
                                               data-name="<?= $this->security->get_csrf_token_name() ?>"
                                               rows='10' cols='80'
                                               style='width:100%;'><?= $log_selesai != null ? $log_selesai->text : '' ?></textarea>
-                                    <button type="submit" class="btn btn-primary float-right ml-1"><i
-                                                class="fa fa-upload"></i> KIRIM
+                                    <button type="submit" class="btn btn-accent float-right ml-1 mt-2"><i
+                                                class="fa fa-upload"></i> KIRIM TUGAS
                                     </button>
                                     <?= form_close(); ?>
                                 </div>

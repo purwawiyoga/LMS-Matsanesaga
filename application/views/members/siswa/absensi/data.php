@@ -73,7 +73,8 @@ $arrBulan = ['', 'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli',
                                     $statusMateri = isset($sebulan['log'][1]) && isset($sebulan['log'][1][$today]) ? $sebulan['log'][1][$today] : [];
                                     $statusTugas = isset($sebulan['log'][2]) && isset($sebulan['log'][2][$today]) ? $sebulan['log'][2][$today] : [];
                                     ?>
-                                    <table class="table w-100 table-bordered table-responsive">
+                                    <div class="table-responsive">
+                                    <table class="table w-100 table-bordered mb-0">
                                         <thead>
                                         <tr>
                                             <th rowspan="2" class="text-center align-middle">Jam<br>Ke</th>

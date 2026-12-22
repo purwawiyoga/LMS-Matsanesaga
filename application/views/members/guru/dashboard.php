@@ -1,18 +1,42 @@
 <!-- Content Wrapper. Contains page content -->
-<div class="content-wrapper bg-light">
-    <section class="content-header p-0 d-flex align-items-end"
-             style="height: 400px; background: url('<?= base_url('assets/img/wall2.png') ?>')">
-        <div class="container-fluid pl-0 pr-0 pb-0 pt-4" style="background-color: rgba(255,255,255,0.7)">
-            <div class="row m-0">
-                <?php foreach ($info_box as $info) : ?>
-                    <div class="col-md-2 col-3">
-                        <div class="shadow small-box bg-<?= $info->box ?>">
-                            <div class="inner">
-                                <h5 class="mb-0"><b><?= $info->total; ?></b></h5>
-                                <span><?= $info->title; ?></span>
-                            </div>
-                            <div class="icon">
-                                <i class="fa fa-<?= $info->icon ?>" style="font-size:40px; top: 10px"></i>
+<div class="content-wrapper">
+    <section class="content-header p-0">
+        <div class="ui-dash-hero">
+            <div class="d-flex flex-wrap align-items-center justify-content-between" style="gap: 0.75rem;">
+                <div>
+                    <h1 class="ui-dash-hero-title">Dashboard Guru</h1>
+                    <p class="ui-dash-hero-sub">Kelola pembelajaran, jadwal mengajar, dan pantau pelaksanaan ujian dengan cepat.</p>
+                </div>
+                <span class="badge" style="background: rgba(255,255,255,0.16); color: #fff; padding: 0.45rem 0.85rem; border-radius: 999px; font-weight: 600;">
+                    <i class="far fa-calendar-alt mr-1"></i><?= buat_tanggal(date('D, d M Y')) ?>
+                </span>
+            </div>
+        </div>
+        <div class="ui-kpi-grid">
+            <div class="row">
+                <?php
+                $toneMap = [
+                    'bg-blue' => '', 'blue' => '',
+                    'bg-green' => 'tone-success', 'green' => 'tone-success', 'success' => 'tone-success',
+                    'bg-yellow' => 'tone-warning', 'yellow' => 'tone-warning', 'warning' => 'tone-warning',
+                    'bg-red' => 'tone-danger', 'red' => 'tone-danger', 'danger' => 'tone-danger',
+                    'bg-orange' => 'tone-accent', 'orange' => 'tone-accent',
+                    'bg-cyan' => 'tone-info', 'cyan' => 'tone-info', 'info' => 'tone-info', 'teal' => 'tone-info',
+                    'bg-purple' => 'tone-purple', 'purple' => 'tone-purple', 'indigo' => 'tone-purple'
+                ];
+                foreach ($info_box as $info) :
+                    $tone = $toneMap[$info->box ?? ''] ?? '';
+                    ?>
+                    <div class="col-6 col-sm-4 col-lg-2 mb-3">
+                        <div class="ui-kpi-card <?= $tone ?>">
+                            <div class="ui-kpi-top">
+                                <div>
+                                    <div class="ui-kpi-value"><?= $info->total; ?></div>
+                                    <div class="ui-kpi-label"><?= $info->title; ?></div>
+                                </div>
+                                <span class="ui-kpi-icon">
+                                    <i class="fa fa-<?= $info->icon ?>"></i>
+                                </span>
                             </div>
                         </div>
                     </div>
@@ -21,7 +45,7 @@
         </div>
     </section>
 
-    <section class="content mt-4">
+    <section class="content mt-2">
         <div class="container-fluid">
             <div class="row">
                 <div class="col-md-4">

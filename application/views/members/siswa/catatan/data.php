@@ -88,7 +88,7 @@
                                         <span class="text-xs"><i class="fa fa-circle text-danger"></i> : sangsi</span>
                                     </div>
                                 </div>
-                                <div class="col-lg-8 col-md-6 hidden-xs">
+                                <div class="col-lg-8 col-md-6 mt-3 mt-md-0" id="catatan-detail-pane">
                                     <div class="empty text-center mt-5">Detail Catatan</div>
                                     <div id="detail" class="card d-none">
                                         <div class="card-header">
