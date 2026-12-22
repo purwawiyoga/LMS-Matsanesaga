@@ -216,13 +216,216 @@
     }
   }
 
+  function initCommandPalette() {
+    var modalEl = document.getElementById('uiCommandModal');
+    if (!modalEl) return;
+    var inputEl = document.getElementById('uiCmdInput');
+    var listEl = document.getElementById('uiCmdList');
+    var items = [];
+    var activeIdx = 0;
+
+    function collectMenuItems() {
+      items = [];
+      var links = document.querySelectorAll('#tree-menus a.nav-link');
+      for (var i = 0; i < links.length; i++) {
+        var a = links[i];
+        var href = a.getAttribute('href') || '';
+        if (!href || href === '#') continue;
+        var labelEl = a.querySelector('p');
+        var label = labelEl ? labelEl.textContent.trim() : a.textContent.trim();
+        if (!label) continue;
+        var iconEl = a.querySelector('.nav-icon');
+        var iconClass = iconEl ? iconEl.className.replace('nav-icon', '').trim() : 'fas fa-arrow-right';
+        var parentTree = a.closest('.has-treeview');
+        var groupLabel = '';
+        if (parentTree) {
+          var parentLink = parentTree.querySelector(':scope > a p');
+          if (parentLink) groupLabel = parentLink.textContent.trim();
+        }
+        items.push({ label: label, href: href, icon: iconClass, group: groupLabel });
+      }
+    }
+
+    function render(query) {
+      var q = (query || '').trim().toLowerCase();
+      var filtered = items.filter(function (it) {
+        return !q || it.label.toLowerCase().indexOf(q) !== -1 || it.group.toLowerCase().indexOf(q) !== -1;
+      });
+      activeIdx = 0;
+      if (!filtered.length) {
+        listEl.innerHTML = '<div class="ui-cmd-empty">Menu tidak ditemukan untuk &ldquo;' + q.replace(/</g, '&lt;') + '&rdquo;</div>';
+        return;
+      }
+      var html = '';
+      for (var i = 0; i < filtered.length; i++) {
+        var it = filtered[i];
+        html += '<a href="' + it.href + '" class="ui-cmd-item' + (i === 0 ? ' is-selected' : '') + '">' +
+          '<span class="ui-cmd-item-left"><span class="ui-cmd-item-icon"><i class="' + it.icon + '"></i></span><span>' + it.label + '</span></span>' +
+          (it.group ? '<span class="ui-cmd-item-group">' + it.group + '</span>' : '') +
+          '</a>';
+      }
+      listEl.innerHTML = html;
+    }
+
+    function openPalette() {
+      if (!items.length) collectMenuItems();
+      render('');
+      if (inputEl) inputEl.value = '';
+      if (window.jQuery && window.jQuery.fn.modal) {
+        window.jQuery(modalEl).modal('show');
+      }
+    }
+
+    if (window.jQuery) {
+      window.jQuery(modalEl).on('shown.bs.modal', function () {
+        if (inputEl) inputEl.focus();
+      });
+    }
+
+    document.addEventListener('click', function (ev) {
+      var btn = ev.target && ev.target.closest ? ev.target.closest('.js-cmd-open') : null;
+      if (btn) {
+        ev.preventDefault();
+        openPalette();
+      }
+    });
+
+    document.addEventListener('keydown', function (ev) {
+      if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') {
+        ev.preventDefault();
+        openPalette();
+      }
+    });
+
+    if (inputEl) {
+      inputEl.addEventListener('input', function () {
+        render(inputEl.value);
+      });
+      inputEl.addEventListener('keydown', function (ev) {
+        var rows = listEl.querySelectorAll('.ui-cmd-item');
+        if (!rows.length) return;
+        if (ev.key === 'ArrowDown') {
+          ev.preventDefault();
+          activeIdx = (activeIdx + 1) % rows.length;
+        } else if (ev.key === 'ArrowUp') {
+          ev.preventDefault();
+          activeIdx = (activeIdx - 1 + rows.length) % rows.length;
+        } else if (ev.key === 'Enter') {
+          ev.preventDefault();
+          if (rows[activeIdx]) rows[activeIdx].click();
+          return;
+        } else {
+          return;
+        }
+        for (var i = 0; i < rows.length; i++) {
+          rows[i].classList.toggle('is-selected', i === activeIdx);
+        }
+        if (rows[activeIdx] && rows[activeIdx].scrollIntoView) {
+          rows[activeIdx].scrollIntoView({ block: 'nearest' });
+        }
+      });
+    }
+  }
+
+  function initCopyToken() {
+    document.addEventListener('click', function (ev) {
+      var btn = ev.target && ev.target.closest ? ev.target.closest('.js-copy-token') : null;
+      if (!btn) return;
+      ev.preventDefault();
+      var targetEl = document.getElementById('token-view');
+      var text = targetEl ? (targetEl.textContent || '').trim() : '';
+      if (!text || text.indexOf('-') !== -1) return;
+
+      function markCopied() {
+        var orig = btn.innerHTML;
+        btn.classList.add('is-copied');
+        btn.innerHTML = '<i class="fas fa-check"></i><span>Tersalin!</span>';
+        setTimeout(function () {
+          btn.classList.remove('is-copied');
+          btn.innerHTML = orig;
+        }, 1600);
+      }
+
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(markCopied).catch(function () {});
+      } else {
+        var ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand('copy'); markCopied(); } catch (e) {}
+        document.body.removeChild(ta);
+      }
+    });
+  }
+
+  function initClassScheduleSwitcher() {
+    var selectEl = document.querySelector('.js-class-select');
+    var pills = document.querySelectorAll('.js-grade-pill');
+    var panes = document.querySelectorAll('.js-schedule-pane');
+    if (!selectEl || !panes.length) return;
+
+    var allOptions = [];
+    for (var i = 0; i < selectEl.options.length; i++) {
+      allOptions.push({
+        value: selectEl.options[i].value,
+        text: selectEl.options[i].text,
+        grade: selectEl.options[i].getAttribute('data-grade') || ''
+      });
+    }
+
+    function showPane(tabId) {
+      for (var p = 0; p < panes.length; p++) {
+        panes[p].classList.toggle('active', panes[p].id === tabId);
+      }
+      if (panes.length) {
+        highlightActiveSchedule(document);
+      }
+    }
+
+    selectEl.addEventListener('change', function () {
+      showPane(selectEl.value);
+    });
+
+    for (var j = 0; j < pills.length; j++) {
+      (function (pill) {
+        pill.addEventListener('click', function () {
+          var g = pill.getAttribute('data-grade') || 'all';
+          for (var k = 0; k < pills.length; k++) {
+            pills[k].classList.toggle('is-active', pills[k] === pill);
+          }
+          selectEl.innerHTML = '';
+          for (var o = 0; o < allOptions.length; o++) {
+            var opt = allOptions[o];
+            if (g === 'all' || opt.grade === g) {
+              var el = document.createElement('option');
+              el.value = opt.value;
+              el.textContent = opt.text;
+              el.setAttribute('data-grade', opt.grade);
+              selectEl.appendChild(el);
+            }
+          }
+          if (selectEl.options.length) {
+            selectEl.selectedIndex = 0;
+            showPane(selectEl.value);
+          }
+        });
+      })(pills[j]);
+    }
+  }
+
   // Expose public API
   window.GarudaUI = {
     theme: theme,
     refreshIcons: refreshIcons,
     highlightActiveSchedule: highlightActiveSchedule,
     initCardFilter: initCardFilter,
-    initMobileScheduleDayFilter: initMobileScheduleDayFilter
+    initMobileScheduleDayFilter: initMobileScheduleDayFilter,
+    initCommandPalette: initCommandPalette,
+    initCopyToken: initCopyToken,
+    initClassScheduleSwitcher: initClassScheduleSwitcher
   };
 
   // Immediate theme sync
@@ -234,6 +437,9 @@
     refreshIcons();
     highlightActiveSchedule(document);
     initMobileScheduleDayFilter();
+    initCommandPalette();
+    initCopyToken();
+    initClassScheduleSwitcher();
     // Refresh live schedule highlight every 60s
     setInterval(function () {
       highlightActiveSchedule(document);

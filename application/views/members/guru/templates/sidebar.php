@@ -10,16 +10,12 @@
 
     <!-- Sidebar -->
     <div class="sidebar">
-        <!-- Sidebar user panel (optional) -->
-        <div class="user-panel mt-3 d-flex">
-            <div class="image">
-                <img src="<?= $guru->foto != null ? base_url() . $guru->foto : base_url('assets/img/user.jpg') ?>"
-                     class="img-circle elevation-2" alt="User Image" style="height: 40px; width: 40px">
-            </div>
-            <div class="info">
-                <a href="#" class="d-block text-wrap">
-                    <p><?= $guru->nama_guru ?></p>
-                </a>
+        <?php $guruAvatar = $guru->foto != null ? base_url() . $guru->foto : base_url('assets/img/user.jpg'); ?>
+        <div class="ui-sidebar-user">
+            <img src="<?= $guruAvatar ?>" onerror="this.onerror=null;this.src='<?= base_url('assets/img/user.jpg') ?>';" class="ui-sidebar-user-avatar" alt="Avatar">
+            <div class="ui-sidebar-user-meta">
+                <div class="ui-sidebar-user-name"><?= html_escape($guru->nama_guru) ?></div>
+                <div class="ui-sidebar-user-role">Guru Pengajar</div>
             </div>
         </div>
 
@@ -174,7 +170,7 @@
             })
         } else {
             htmlMenu += `<hr /><li class="nav-item">
-                    <a href="#" onclick="logout()" class="nav-link">
+                    <a href="#" onclick="logout()" class="nav-link ui-sidebar-logout">
                         <i class="${header.icon} nav-icon"></i>
                         <p>${header.name}</p>
                     </a>

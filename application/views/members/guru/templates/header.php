@@ -101,7 +101,7 @@
 
     <link rel="stylesheet" href="<?= base_url() ?>/assets/plugins/bootstrap-icon/bootstrap-icons.css">
     <link rel="stylesheet" type="text/css" href="<?= base_url() ?>/assets/plugins/pignose/css/pignose.calendar.css">
-    <link rel="stylesheet" href="<?= base_url() ?>/assets/app/css/modern-ui.css?v=20261222">
+    <link rel="stylesheet" href="<?= base_url() ?>/assets/app/css/modern-ui.css?v=20261222-2">
 
     <!--[if lt IE 9]>
     <script src="https://oss.maxcdn.com/html5shiv/3.7.3/html5shiv.min.js"></script>

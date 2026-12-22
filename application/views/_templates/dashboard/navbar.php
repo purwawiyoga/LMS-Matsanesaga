@@ -105,7 +105,14 @@
     -->
 
     <!-- Right navbar links -->
-    <ul class="navbar-nav ml-auto">
+    <ul class="navbar-nav ml-auto align-items-center" style="gap: 0.45rem;">
+        <li class="nav-item">
+            <button type="button" class="ui-cmd-trigger js-cmd-open" aria-label="Cari menu">
+                <i class="fas fa-search"></i>
+                <span class="d-none d-md-inline">Cari menu...</span>
+                <span class="ui-cmd-kbd d-none d-lg-inline">Ctrl K</span>
+            </button>
+        </li>
         <!-- Messages Dropdown Menu -->
         <!--
         <li class="nav-item dropdown">
@@ -208,14 +215,14 @@
 			</a>
 		</li>
 		-->
-        <li class="nav-item d-flex align-items-center mr-2">
+        <li class="nav-item d-flex align-items-center">
             <button type="button" class="btn-theme-toggle js-theme-toggle" aria-label="Ganti Tema" aria-pressed="false">
                 <span class="icon-moon"><i class="fas fa-moon"></i></span>
                 <span class="icon-sun"><i class="fas fa-sun"></i></span>
             </button>
         </li>
         <li class="nav-item d-flex align-items-center">
-            <div id="live-clock" class="ui-clock-pill text-right"></div>
+            <div id="live-clock" class="ui-clock-pill text-right d-none d-sm-inline-flex"></div>
         </li>
     </ul>
 

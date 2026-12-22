@@ -125,7 +125,7 @@ $has_running_text = isset($running_text) && is_array($running_text) && count($ru
 
 <!-- Lucide Icons & Modern UI Runtime -->
 <script defer src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
-<script src="<?= base_url() ?>/assets/app/js/modern-ui.js?v=20261222"></script>
+<script src="<?= base_url() ?>/assets/app/js/modern-ui.js?v=20261222-2"></script>
 
 <!-- Custom JS -->
 <script type="text/javascript">

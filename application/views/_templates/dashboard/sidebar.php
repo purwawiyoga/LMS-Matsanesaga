@@ -10,20 +10,12 @@
 
     <!-- Sidebar -->
     <div class="sidebar">
-        <?php $avatar = $profile->foto == null ? base_url() . 'assets/adminlte/dist/img/avatar5.png' : base_url() . $profile->foto; ?>
-        <!-- Sidebar user panel (optional) -->
-        <div class="user-panel border-0 d-flex mt-3 mb-3">
-            <div class="image">
-                <img src="<?= $avatar ?>" class="img-circle elevation-2" alt="User Image">
-            </div>
-            <div class="info">
-                <a href="#" class="d-block" style="line-height: 1">
-                    <?= $profile->nama_lengkap == null ? 'NoName' : $profile->nama_lengkap ?>
-                    <br>
-                    <small class="text-muted">
-                        <?= $profile->jabatan == null ? 'Admin' : $profile->jabatan ?>
-                    </small>
-                </a>
+        <?php $avatar = $profile->foto == null ? base_url('assets/img/user.jpg') : base_url() . $profile->foto; ?>
+        <div class="ui-sidebar-user">
+            <img src="<?= $avatar ?>" onerror="this.onerror=null;this.src='<?= base_url('assets/img/user.jpg') ?>';" class="ui-sidebar-user-avatar" alt="Avatar">
+            <div class="ui-sidebar-user-meta">
+                <div class="ui-sidebar-user-name"><?= html_escape($profile->nama_lengkap == null ? 'Administrator' : $profile->nama_lengkap) ?></div>
+                <div class="ui-sidebar-user-role"><?= html_escape($profile->jabatan == null ? 'Admin' : $profile->jabatan) ?></div>
             </div>
         </div>
 
@@ -168,7 +160,7 @@
             })
         } else {
             htmlMenu += `<hr /><li class="nav-item">
-                    <a href="#" onclick="logout()" class="nav-link">
+                    <a href="#" onclick="logout()" class="nav-link ui-sidebar-logout">
                         <i class="${header.icon} nav-icon"></i>
                         <p>${header.name}</p>
                     </a>

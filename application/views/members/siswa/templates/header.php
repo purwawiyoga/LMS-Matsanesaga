@@ -75,10 +75,10 @@
     <link rel="stylesheet" type="text/css" href="<?= base_url() ?>/assets/plugins/fields-linker/fieldsLinker.css">
 
     <!-- Modern Design System -->
-    <link rel="stylesheet" href="<?= base_url() ?>/assets/app/css/modern-ui.css?v=20261222">
-    <link rel="stylesheet" href="<?= base_url() ?>/assets/app/css/modern-siswa.css?v=20261222">
+    <link rel="stylesheet" href="<?= base_url() ?>/assets/app/css/modern-ui.css?v=20261222-2">
+    <link rel="stylesheet" href="<?= base_url() ?>/assets/app/css/modern-siswa.css?v=20261222-2">
     <?php if ($this->uri->segment(2) == 'penilaian'): ?>
-        <link rel="stylesheet" href="<?= base_url() ?>/assets/app/css/modern-cbt.css?v=20261222">
+        <link rel="stylesheet" href="<?= base_url() ?>/assets/app/css/modern-cbt.css?v=20261222-2">
     <?php endif; ?>
 
     <!-- jQuery -->

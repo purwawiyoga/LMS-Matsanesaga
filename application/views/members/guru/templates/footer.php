@@ -18,6 +18,20 @@
 
 </div>
 
+<!-- Quick Command Palette Modal -->
+<div class="modal fade ui-cmd-modal" id="uiCommandModal" tabindex="-1" role="dialog" aria-label="Cari Menu">
+    <div class="modal-dialog" role="document">
+        <div class="modal-content">
+            <div class="ui-cmd-head">
+                <i class="fas fa-search"></i>
+                <input type="text" id="uiCmdInput" class="ui-cmd-input" placeholder="Ketik nama menu atau halaman..." autocomplete="off">
+                <span class="ui-cmd-kbd">ESC</span>
+            </div>
+            <div id="uiCmdList" class="ui-cmd-list"></div>
+        </div>
+    </div>
+</div>
+
 <!-- Required JS -->
 <!-- v3 -->
 <!-- Resolve conflict in jQuery UI tooltip with Bootstrap tooltip -->
@@ -97,7 +111,7 @@
 
 <script src="<?= base_url() ?>/assets/plugins/bs-custom-file-input/bs-custom-file-input.min.js"></script>
 <script defer src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
-<script src="<?= base_url() ?>/assets/app/js/modern-ui.js?v=20261222"></script>
+<script src="<?= base_url() ?>/assets/app/js/modern-ui.js?v=20261222-2"></script>
 
 <!-- Custom JS -->
 <script type="text/javascript">
