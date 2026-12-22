@@ -33,9 +33,20 @@
                 <div class="card-body">
                     <div class="row">
                         <div class="col-md-4 mb-3">
+                            <?php
+                            $rawTemplateName = 'Template Soal ' . ($bank->nama_mapel ?? '') . ' ' . ($bank->bank_kode ?? '');
+                            $safeTemplateName = trim((string) preg_replace('/\s+/', ' ', (string) preg_replace('/[^A-Za-z0-9 _.-]+/', '-', $rawTemplateName)));
+                            if ($safeTemplateName === '') {
+                                $safeTemplateName = 'Template Soal';
+                            }
+                            $safeTemplateFile = $safeTemplateName . '.docx';
+                            ?>
                             <a href="<?= base_url('uploads/import/format/format_soal_akm.docx') ?>"
+                               id="btn-download-template"
                                class="btn-success btn mb-1 w-100"
-                               download="Template Soal <?= $bank->nama_mapel ?> <?= $bank->bank_kode ?>">
+                               download="<?= html_escape($safeTemplateFile) ?>"
+                               data-filename="<?= html_escape($safeTemplateFile) ?>"
+                               onclick="return downloadTemplateSoal(event, this)">
                                 <i class="fas fa-download"></i><span class="ml-2">Download Template</span>
                             </a>
                         </div>
@@ -445,6 +456,67 @@
 
     function removeUrl(str) {
         return str.replace(base_url, '');
+    }
+
+    async function downloadTemplateSoal(e, el) {
+        if (e && typeof e.preventDefault === 'function') {
+            e.preventDefault();
+        }
+        const url = el.getAttribute('href');
+        const filename = el.getAttribute('data-filename') || 'Template Soal.docx';
+        const originalHtml = el.innerHTML;
+
+        el.classList.add('disabled');
+        el.setAttribute('aria-disabled', 'true');
+        el.innerHTML = '<i class="fas fa-spinner fa-spin"></i><span class="ml-2">Menyiapkan...</span>';
+
+        try {
+            const response = await fetch(url, {
+                credentials: 'same-origin',
+                cache: 'no-store'
+            });
+            const contentType = (response.headers.get('content-type') || '').toLowerCase();
+            if (!response.ok || contentType.indexOf('text/html') !== -1) {
+                throw new Error('File template tidak tersedia di server (HTTP ' + response.status + ').');
+            }
+
+            const buf = await response.arrayBuffer();
+            const bytes = new Uint8Array(buf);
+            // DOCX is a ZIP archive starting with 'PK' (0x50, 0x4B)
+            if (bytes.length < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4B) {
+                throw new Error('Respons server bukan file Word (.docx) yang valid.');
+            }
+
+            const blob = new Blob([buf], {
+                type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+            });
+            const objectUrl = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = objectUrl;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            setTimeout(function () {
+                window.URL.revokeObjectURL(objectUrl);
+            }, 1000);
+        } catch (err) {
+            const msg = (err && err.message) ? err.message : 'Gagal mengunduh template soal.';
+            if (typeof swal !== 'undefined' && typeof swal.fire === 'function') {
+                swal.fire({
+                    title: 'Gagal Mengunduh Template',
+                    html: msg + '<br><small class="text-muted">Pastikan file <code>uploads/import/format/format_soal_akm.docx</code> sudah ter-deploy di server.</small>',
+                    icon: 'error'
+                });
+            } else {
+                alert(msg);
+            }
+        } finally {
+            el.classList.remove('disabled');
+            el.removeAttribute('aria-disabled');
+            el.innerHTML = originalHtml;
+        }
+        return false;
     }
 
 </script>

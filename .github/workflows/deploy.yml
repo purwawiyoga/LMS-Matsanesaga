@@ -116,6 +116,12 @@ jobs:
             --exclude='*.log' \
             --exclude='*.iml' \
             ./ "${HOSTINGER_SSH_USER}@${HOSTINGER_SSH_HOST}:${DEPLOY_PATH}/"
+          ssh -i ~/.ssh/hostinger_deploy -p "${SSH_PORT}" -o StrictHostKeyChecking=accept-new \
+            "${HOSTINGER_SSH_USER}@${HOSTINGER_SSH_HOST}" \
+            "mkdir -p '${DEPLOY_PATH}/uploads/import/format'"
+          rsync -az \
+            -e "ssh -i ~/.ssh/hostinger_deploy -p ${SSH_PORT} -o StrictHostKeyChecking=accept-new" \
+            ./uploads/import/format/ "${HOSTINGER_SSH_USER}@${HOSTINGER_SSH_HOST}:${DEPLOY_PATH}/uploads/import/format/"
 
       - name: Run post-deploy tasks on Hostinger
         env:
@@ -138,6 +144,7 @@ jobs:
             uploads/file_siswa \
             uploads/foto_siswa \
             uploads/import \
+            uploads/import/format \
             uploads/materi \
             uploads/profiles \
             uploads/settings \
