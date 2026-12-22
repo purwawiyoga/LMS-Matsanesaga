@@ -98,11 +98,17 @@
                                     <?= form_close(); ?>
 
                                 <?php elseif (!$valid) : ?>
-                                    <div class="alert alert-default-danger text-center p-3 mb-2">
+                                    <div class="alert alert-default-danger text-center p-3 mb-3">
                                         <h4 class="font-weight-bold"><i class="icon fas fa-ban"></i> Ujian Dibatasi</h4>
-                                        <div>Ujian tidak bisa dilanjutkan. Silakan hubungi proktor untuk reset izin.</div>
+                                        <div>Anda keluar dari halaman ujian. Ujian tidak bisa dilanjutkan sebelum mendapat <b>Reset Izin</b> dari proktor/guru.</div>
                                     </div>
-                                    <p class="text-center text-muted small mb-0">Refresh halaman ini setelah diizinkan oleh proktor.</p>
+                                    <button type="button" onclick="window.location.reload();" class="btn btn-primary btn-block mb-2">
+                                        <i class="fas fa-sync-alt mr-1"></i> Cek Status / Lanjutkan Ujian
+                                    </button>
+                                    <a href="<?= base_url('siswa/cbt') ?>" class="btn btn-default btn-block mb-2">
+                                        <i class="fas fa-arrow-left mr-1"></i> Kembali ke Daftar Ujian
+                                    </a>
+                                    <p class="text-center text-muted small mb-0">Akun Anda tetap login — cukup tekan tombol di atas setelah diizinkan oleh proktor/guru.</p>
                                 <?php elseif (!$support): ?>
                                     <div class="alert alert-default-danger text-center p-3 mb-0">
                                         <h4 class="font-weight-bold"><i class="icon fas fa-ban"></i> Browser Tidak Didukung</h4>
