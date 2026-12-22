@@ -81,8 +81,8 @@ class Cbtstatusph extends CI_Controller
                     $student->nama_kelas = $className;
                     $student->has_log = false;
                     $student->has_duration = false;
+                    $student->has_reset_log = false;
                     $student->has_reset_duration = false;
-                    $student->permission_reset = null;
                     $student->is_finished = false;
                     $student->can_reset_izin = false;
                     $student->can_reset_time = false;
@@ -96,7 +96,7 @@ class Cbtstatusph extends CI_Controller
                     $studentsById[$studentId]->has_log = true;
                     $resetLogId = $studentId . '0' . $selectedSchedule->id_jadwal . '1';
                     if ((string) $log->id_log === $resetLogId && (string) $log->log_type === '1') {
-                        $studentsById[$studentId]->permission_reset = (string) $log->reset;
+                        $studentsById[$studentId]->has_reset_log = true;
                     }
                 }
             }
@@ -114,9 +114,8 @@ class Cbtstatusph extends CI_Controller
             }
 
             foreach ($studentsById as $student) {
-                $canReset = $student->permission_reset === '0' && !$student->is_finished;
-                $student->can_reset_izin = $canReset;
-                $student->can_reset_time = $canReset && $student->has_reset_duration;
+                $student->can_reset_izin = $student->has_reset_log && !$student->is_finished;
+                $student->can_reset_time = $student->has_reset_duration && !$student->is_finished;
             }
 
             $students = array_values($studentsById);
@@ -299,17 +298,11 @@ class Cbtstatusph extends CI_Controller
     private function canResetAction($target, $requireDuration)
     {
         $logId = $target['siswa_id'] . '0' . $target['jadwal_id'] . '1';
-        $log = $this->db
-            ->select('reset')
+        $hasLog = $this->db
             ->where('id_log', $logId)
             ->where('id_jadwal', $target['jadwal_id'])
             ->where('id_siswa', $target['siswa_id'])
-            ->get('log_ujian')
-            ->row();
-
-        if (!$log || (string) $log->reset !== '0') {
-            return false;
-        }
+            ->count_all_results('log_ujian') > 0;
 
         $durationId = $target['siswa_id'] . '0' . $target['jadwal_id'];
         $duration = $this->db
@@ -324,7 +317,7 @@ class Cbtstatusph extends CI_Controller
             return false;
         }
 
-        return !$requireDuration || (bool) $duration;
+        return $requireDuration ? (bool) $duration : $hasLog;
     }
 
     private function positiveId($value)
