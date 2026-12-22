@@ -48,9 +48,9 @@ $config = array(
     'hmac_tolerance_seconds' => max(1, (int) (getenv('CBT_HMAC_TOLERANCE_SECONDS') ?: 300)),
     'http_timeout_seconds' => max(1, (int) (getenv('CBT_HTTP_TIMEOUT_SECONDS') ?: 10)),
     'verify_ssl' => filter_var(getenv('CBT_VERIFY_SSL') !== false ? getenv('CBT_VERIFY_SSL') : 'true', FILTER_VALIDATE_BOOLEAN),
-    'enabled_event_sources' => array('exam_schedule', 'competition_event'),
+    'enabled_event_sources' => array('exam_schedule', 'competition_event', 'ppdb_selection'),
     'enabled_audience_types' => array('internal_student', 'external_participant'),
-    'enabled_participant_types' => array('student', 'competition_participant'),
+    'enabled_participant_types' => array('student', 'competition_participant', 'ppdb_applicant'),
 );
 
 $localConfigFile = __DIR__ . '/integration.local.php';

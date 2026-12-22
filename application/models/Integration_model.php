@@ -493,6 +493,7 @@ class Integration_model extends CI_Model
             'UTS' => 'Ujian Tengah Semester',
             'UAS' => 'Ujian Akhir Semester',
             'TALENTA' => 'Matsanesaga Talenta',
+            'PPDB' => 'Seleksi PPDB',
             'COMPETITION' => 'Kompetisi',
         ];
 
@@ -804,7 +805,7 @@ class Integration_model extends CI_Model
         $enabledParticipantTypes = $this->resolveAllowedList(
             $config,
             'enabled_participant_types',
-            ['student', 'competition_participant']
+            ['student', 'competition_participant', 'ppdb_applicant']
         );
         if (! in_array($participantType, $enabledParticipantTypes, true)) {
             throw new IntegrationValidationException(
@@ -824,11 +825,12 @@ class Integration_model extends CI_Model
                     "Participant '{$workspaceParticipantId}' must provide a valid 10-digit NISN."
                 );
             }
-        } elseif ($participantType === 'competition_participant') {
+        } elseif (in_array($participantType, ['competition_participant', 'ppdb_applicant'], true)) {
+            $label = $participantType === 'ppdb_applicant' ? 'PPDB applicant' : 'Competition participant';
             if ($workspaceParticipantId === '' || preg_match('/^[A-Za-z][A-Za-z0-9_-]{3,31}$/', $participantCode) !== 1) {
                 throw new IntegrationValidationException(
                     'invalid_participant_code',
-                    "Competition participant '{$workspaceParticipantId}' must provide a prefixed alphanumeric participant_code (4-32 chars)."
+                    "{$label} '{$workspaceParticipantId}' must provide a prefixed alphanumeric participant_code (4-32 chars)."
                 );
             }
             $isTemporary = 1;
@@ -1434,7 +1436,7 @@ class Integration_model extends CI_Model
         $enabledEventSources = $this->resolveAllowedList(
             $config,
             'enabled_event_sources',
-            ['exam_schedule', 'competition_event']
+            ['exam_schedule', 'competition_event', 'ppdb_selection']
         );
         if (! in_array($eventSource, $enabledEventSources, true)) {
             throw new IntegrationValidationException(
@@ -1562,7 +1564,7 @@ class Integration_model extends CI_Model
         $enabledEventSources = $this->resolveAllowedList(
             $config,
             'enabled_event_sources',
-            ['exam_schedule', 'competition_event']
+            ['exam_schedule', 'competition_event', 'ppdb_selection']
         );
         $enabledAudienceTypes = $this->resolveAllowedList(
             $config,
@@ -1583,7 +1585,8 @@ class Integration_model extends CI_Model
             );
         }
 
-        $expectedAudience = $eventSource === 'competition_event' ? 'external_participant' : 'internal_student';
+        $isExternalEvent = in_array($eventSource, ['competition_event', 'ppdb_selection'], true);
+        $expectedAudience = $isExternalEvent ? 'external_participant' : 'internal_student';
         if ($audienceType !== $expectedAudience) {
             throw new IntegrationValidationException(
                 'unsupported_audience_type',
@@ -1591,7 +1594,11 @@ class Integration_model extends CI_Model
             );
         }
 
-        $expectedParticipantType = $eventSource === 'competition_event' ? 'competition_participant' : 'student';
+        $expectedParticipantType = match ($eventSource) {
+            'competition_event' => 'competition_participant',
+            'ppdb_selection' => 'ppdb_applicant',
+            default => 'student',
+        };
         $participantsInput = is_array($payload['participants'] ?? null) ? $payload['participants'] : [];
         foreach ($participantsInput as $participantItem) {
             if (! is_array($participantItem)) {
@@ -1627,7 +1634,8 @@ class Integration_model extends CI_Model
 
         $eventMeta = is_array($payload['event'] ?? null) ? $payload['event'] : [];
         $teachersInput = is_array($payload['teachers'] ?? null) ? $payload['teachers'] : [];
-        $isExternalCompetition = ($eventSource === 'competition_event');
+        $isPpdbSelection = ($eventSource === 'ppdb_selection');
+        $isExternalCompetition = in_array($eventSource, ['competition_event', 'ppdb_selection'], true);
 
         return $this->transaction(function () use (
             $eventSource,
@@ -1642,22 +1650,26 @@ class Integration_model extends CI_Model
             $participantsInput,
             $payload,
             $config,
-            $isExternalCompetition
+            $isExternalCompetition,
+            $isPpdbSelection
         ): array {
-            $idJenis = $this->resolveOrCreateJenis($examType !== '' ? $examType : ($isExternalCompetition ? 'TALENTA' : 'ASAS'));
+            $defaultExamType = $isPpdbSelection ? 'PPDB' : ($isExternalCompetition ? 'TALENTA' : 'ASAS');
+            $idJenis = $this->resolveOrCreateJenis($examType !== '' ? $examType : $defaultExamType);
 
-            $rawSubjectName = trim((string) ($eventMeta['subject_name'] ?? ($eventMeta['title'] ?? ($isExternalCompetition ? 'Kompetisi' : 'Mata Pelajaran'))));
+            $rawSubjectName = trim((string) ($eventMeta['subject_name'] ?? ($eventMeta['title'] ?? ($isPpdbSelection ? 'Seleksi PPDB' : ($isExternalCompetition ? 'Kompetisi' : 'Mata Pelajaran')))));
             $rawSubjectCode = isset($eventMeta['subject_code']) ? trim((string) $eventMeta['subject_code']) : '';
             if ($isExternalCompetition) {
-                $prefixedSubject = stripos($rawSubjectName, 'TALENTA') === 0
+                $subjectPrefix = $isPpdbSelection ? 'PPDB' : 'TALENTA';
+                $codePrefix = $isPpdbSelection ? 'PPDB' : 'TLT';
+                $prefixedSubject = stripos($rawSubjectName, $subjectPrefix) === 0
                     ? $rawSubjectName
-                    : 'TALENTA - ' . $rawSubjectName;
+                    : $subjectPrefix . ' - ' . $rawSubjectName;
                 $mapelName = substr($prefixedSubject, 0, 50);
 
                 if ($rawSubjectCode === '') {
-                    $rawSubjectCode = 'TLT-' . substr($workspaceEventId, 0, 15);
-                } elseif (stripos($rawSubjectCode, 'TLT') !== 0) {
-                    $rawSubjectCode = 'TLT-' . $rawSubjectCode;
+                    $rawSubjectCode = $codePrefix . '-' . substr($workspaceEventId, 0, 14);
+                } elseif (stripos($rawSubjectCode, $codePrefix) !== 0) {
+                    $rawSubjectCode = $codePrefix . '-' . $rawSubjectCode;
                 }
                 $mapelCode = substr($rawSubjectCode, 0, 20);
                 $idMapel = $this->resolveOrCreateMapel($mapelName, $mapelCode);
@@ -1692,9 +1704,10 @@ class Integration_model extends CI_Model
             $virtualClassId = null;
 
             if ($isExternalCompetition) {
-                $rawVirtualLabel = trim((string) ($eventMeta['virtual_class_label'] ?? ('TALENTA-' . $workspaceEventId)));
-                if (stripos($rawVirtualLabel, 'TALENTA') !== 0) {
-                    $rawVirtualLabel = 'TALENTA-' . $rawVirtualLabel;
+                $classPrefix = $isPpdbSelection ? 'PPDB' : 'TALENTA';
+                $rawVirtualLabel = trim((string) ($eventMeta['virtual_class_label'] ?? ($classPrefix . '-' . $workspaceEventId)));
+                if (stripos($rawVirtualLabel, $classPrefix) !== 0) {
+                    $rawVirtualLabel = $classPrefix . '-' . $rawVirtualLabel;
                 }
                 $virtualLabel = substr($rawVirtualLabel, 0, 30);
                 $firstGrade = isset($participantsInput[0]['grade']) ? (int) $participantsInput[0]['grade'] : 6;

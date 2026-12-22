@@ -1,196 +1,192 @@
-# GarudaCBT
-## Last version: 1.5.3  (FIXED)
-____
-#### LAPORAN BUG SILAKAN KUNJUNGI GROUP TELEGRAM [DISINI](http://t.me/garudacbt)
-____
-Versi default: 1.5.3 BETA, untuk download v.1.5.2. [ada disini](https://github.com/garudacbt/cbt/tree/1.5.2-build-2024-05-17)
-____
+# LMS-Matsanesaga / Garuda CBT
 
-### CHANGELOG:
-#### Added
-- Support PHP 7.4 ~ 8.3
-- Login CBT
-- Update foto siswa perkelas
-- Auto logout admin setelah ganti password
-- Import Guru dengan foto
-- Editor Header jawaban essai di ujian siswa
-- Equation LaTex
+Repository ini adalah implementasi Garuda CBT untuk ekosistem LMS Matsanesaga. Aplikasi mengelola ujian, e-learning, nilai rapor, data sekolah, login terpadu, dan sinkronisasi CBT dengan workspace terpisah.
 
-#### Changed
-- Font Arabic Calibri
-- Remove vendor folder
+## Fitur Utama
 
-#### Fixed
-- Zoom in/out soal siswa
-- Koreksi Ujian
-- Rekap ujian
-- Pengawas undefined
-- Jawaban isian singkat dianggap salah
-- Jawaban soal menjodohkan dianggap belum menjawab
-- Hasil export nilai Excel header tabel tidak pas ketika tidak ada soal PG
-- Nilai siswa ketika diulang
-- Tanda petik di header Kartu Ujian, Daftar Kehadiran dan Berita Acara
-- Nilai harian (eLearning)
-- Edit Materi (eLearning)
-- Some minor bugs
+- Manajemen tahun pelajaran, jurusan, mata pelajaran, siswa, guru, kelas, dan rombel
+- Bank soal serta jadwal, sesi, ruang, token, dan alokasi waktu ujian
+- Pelaksanaan ujian pilihan ganda, isian, menjodohkan, kompleks, dan essai
+- E-learning: jadwal pelajaran, materi, tugas, dan nilai harian
+- Kehadiran, rekap nilai, analisis soal, hasil ujian, dan cetak dokumen
+- Manajemen rapor, nilai rapor, buku induk, dan alumni
+- Backup dan restore database dari aplikasi maupun phpMyAdmin
+- Antarmuka modern untuk administrator, guru, dan siswa
+- SSO/ticket login untuk siswa, guru, dan portal dari workspace eksternal
+- Sinkronisasi jadwal ujian, data master, penautan peserta, dan hasil CBT
+- Retry outbox hasil CBT serta perlindungan nonce/HMAC untuk API integrasi
+- Dukungan peserta eksternal terisolasi untuk **Matsanesaga Talenta** (`competition_event` / `competition_participant`, kelas virtual `TALENTA-*`, kode `TLTYYYYXXXXXX`) dan **Seleksi PPDB** (`ppdb_selection` / `ppdb_applicant`, kelas virtual `PPDB-*`, mapel `PPDB - `, kode `PPDBYYYYXXXXXX`) dengan masa akses sementara (`Asia/Jakarta`) dan penonaktifan otomatis pasca-event tanpa mencemari data siswa reguler MTsN
 
-___________
+## Arsitektur Integrasi
 
-## NOTE:
-Aplikasi ini tidak diperjual belikan alias gratis 100% dengan lisensi MIT yang artinya bebas untuk memodifikasi dengan syarat tetap mencantumkan sumber asal.
+Garuda CBT dapat terhubung ke Laravel Workspace melalui API integrasi:
 
-Kami selaku pengembang aplikasi ini tidak bertanggung-jawab:
-- jika ada yang mengharuskan membayar untuk mendapatkan aplikasi ini,
-- adanya masalah dari aplikasi yang sudah dimodif atau dirubah fiturnya oleh pihak lain.
-______________
-- [HOME](https://garudacbt.github.io/cbt)
-- [TUTORIAL INSTALL](https://github.com/garudacbt/cbt/wiki)
+- Workspace mengirim jadwal dan data master ke Garuda CBT.
+- Siswa atau guru masuk dengan SSO berdasarkan tiket yang ditandatangani.
+- Peserta ujian ditautkan ke siswa atau pengguna Garuda CBT yang sesuai.
+- Jadwal, sesi, token, dan hasil ujian dipetakan ke workspace.
+- Hasil CBT dikirim kembali melalui outbox dengan mekanisme retry.
+- API menerima permintaan melalui HMAC, toleransi waktu, allowlist IP, dan nonce.
 
-____
-## Download
-Harap download aplikasi dari tombol [<> Code] -> Download zip
+Komponen integrasi utama berada pada `application/controllers/Integration_api.php`, `application/controllers/Sso.php`, `application/models/Integration_model.php`, dan `application/hooks/Integration_hooks.php`.
 
------
-## VIRTUAL BOX (VHD):
-https://github.com/origrata/garudacbt-vdi
+### Isolasi Peserta Eksternal (Matsanesaga Talenta & Seleksi PPDB)
 
-----
-## Install
-### 1. Menggunakan Docker (Direkomendasikan & Cepat)
-Tidak perlu pusing konfigurasi XAMPP, ekstensi PHP, atau web server. Cukup jalankan:
+Untuk peserta eksternal kelas 5–6 SD/MI pada **Matsanesaga Talenta** (`event_source = competition_event`, `participant_type = competition_participant`) maupun **Seleksi PPDB** (`event_source = ppdb_selection`, `participant_type = ppdb_applicant`), integrasi berjalan dengan `audience_type = external_participant` tanpa mengubah file inti terobfuskasi maupun menambah migrasi SQL baru:
+
+- Kode peserta wajib berprefiks huruf (`TLT2026000001` untuk Talenta, `PPDB2026000001` untuk PPDB; 4–32 karakter) sehingga tidak pernah bentrok dengan NISN 10 digit siswa reguler MTsN.
+- Setiap event eksternal diikat ke satu kelas virtual terisolasi (`virtual_class_id`, nama `TALENTA-*` atau `PPDB-*`) dan mata pelajaran berprefiks `TALENTA - ` / `PPDB - ` (`<= 50` karakter, kode `TLT-*` / `PPDB-*`).
+- Akun peserta ditandai sementara (`is_temporary = 1`) dengan batas waktu `expires_at` zona waktu `Asia/Jakarta`; `Sso::launchPortal()` menolak peserta eksternal dari portal LMS/CBT umum, dan `Integration_hooks::enforceStudentScope()` memblokir serta mengakhiri sesi (`sess_destroy()`) begitu akses berakhir.
+- `sync_master` siswa reguler MTsN menolak `competition_participant` maupun `ppdb_applicant`, dan `deactivate_event` menonaktifkan peserta temporer (`is_active = 0`, `users.active = 0`, `buku_induk.status = 4`) hanya jika tidak lagi terdaftar pada event aktif lain.
+- **Catatan konfigurasi produksi:** Pastikan `application/config/integration.local.php` di server tidak menimpa `enabled_event_sources` atau `enabled_participant_types` kembali ke nilai Tahap 1 — bila dioverride, wajib menyertakan `competition_event`, `ppdb_selection`, `competition_participant`, dan `ppdb_applicant`.
+
+## Persyaratan
+
+### Docker
+
+- Docker Engine atau Docker Desktop
+- Docker Compose v2
+
+### Instalasi Web Server Manual
+
+- PHP 7.4 sampai 8.3
+- PHP extensions: `mysqli`, `gd`, `zip`, `fileinfo`, `calendar`, `intl`, `bcmath`, dan `dom`
+- MariaDB/MySQL
+- Apache dengan `mod_rewrite`
+
+## Instalasi Cepat dengan Docker
+
+Salin konfigurasi lingkungan bila perlu mengubah port atau kredensial:
+
+```bash
+cp .env.example .env
+```
+
+Jalankan aplikasi:
+
 ```bash
 docker compose up -d
 ```
-Akses di browser: `http://localhost:8080`.
-Panduan lengkap: lihat [DOCKER_GUIDE.md](DOCKER_GUIDE.md).
 
-### 2. Menggunakan Web Server Konvensional (XAMPP / Laragon)
-* Download Aplikasi dari menu **Code => Download ZIP**
-* Extract di folder **htdocs** jika menggunakan XAMPP, atau folder **www** jika mengonakan Laragon
-* Lengkapnya sialhkan ke [TUTORIAL INSTALL](https://github.com/garudacbt/cbt/wiki)
-----
-## Update
-* Download Aplikasi dari menu **Code => Download ZIP**
-* Extract dan replace semua code di folder aplikasi
-* sesuaikan nama database yang digunakan
-* backup database untuk berjaga-jaga
-* jalankan menu **update** di menu DATABASE => UPDATE
-______
-### MENU FITUR
-1. DATA MASTER
-   * Beranda
-   * Data Umum
-      * Tahun Pelajaran
-      * Jurusan
-      * Mata Pelajaran
-      * Ekstrakurikuler
-      * Siswa
-      * Kelas / Rombel
-      * Guru
-   * Data E-Learning
-      * Jadwal Pelajaran
-      * Materi
-      * Tugas
-      * Jadwal Materi/Tugas
-   * Data Ujian
-      * Jenis Ujian
-      * Sesi
-      * Ruang
-      * Atur Ruang dan Sesi
-      * Atur Nomor Peserta
-      * Bank Soal
-      * Jadwal
-      * Alokasi Waktu
-      * Token
-   * Pengumuman
+Buka:
 
-2. PELAKSANAAN
-   * Hasil E-Learning
-      * Nilai Harian
-      * Kehadiran Harian
-      * Kehadiran Bulanan
-      * Rekap Nilai
-   * Pelaksanaan Ujian
-      * Cetak
-      * Status Siswa
-      * Hasil Ujian
-      * Analisis Soal
-      * Rekap Nilai Ujian
+| Layanan | Alamat | Kredensial bawaan |
+|---|---|---|
+| Garuda CBT | http://localhost:8080 | Dibuat saat instalasi pertama |
+| phpMyAdmin | http://localhost:8081 | `garudacbt` / `garuda123` |
 
-3. RAPOR
-   * Setting Rapor
-   * Kumpulan Nilai Rapor
-   * Buku Induk
-   * Alumni
+Konfigurasi bawaan dapat diubah melalui `.env`. Pastikan database, pengguna, dan kata sandi disesuaikan secara konsisten.
 
-4. PENGATURAN
-   * Profile Sekolah
-   * User Management
-      * Administrator
-      * Guru
-      * Siswa
-   * Database
-      * Backup/Restore
-      * Update
+Pada kunjungan pertama, aplikasi akan membuka wizard instalasi untuk profil sekolah dan akun administrator.
 
-6. LOGOUT
+## Instalasi Manual
 
-___________
-## version: 1.5.2
-___________
-#### Added
-- Soal gambar menjodohkan
-- Soal gambar tanpa text
-- Search/paging rekap nilai
-- Search kelas/rombel
-- Search status ujian
-- NIS list siswa di menu edit kelas
-- Detect new tab ketika siswa sedang ujian
+1. Unduh atau clone repository ini.
+2. Letakkan source code pada direktori web server, misalnya `htdocs` untuk XAMPP atau `www` untuk Laragon.
+3. Buat database baru.
+4. Impor `assets/app/db/master.sql` ke database.
+5. Sesuaikan koneksi database pada `application/config/database.php`.
+6. Pastikan folder berikut dapat ditulis Apache/PHP:
+   - `uploads/`
+   - `backups/`
+   - `application/cache/`
+   - `application/logs/`
+7. Aktifkan `mod_rewrite` dan buka aplikasi melalui domain atau alamat lokal.
+8. Ikuti wizard instalasi yang tampil saat aplikasi dijalankan pertama kali.
 
-#### Fixed
-- Rekap nilai 0
-- Detail soal
-- Typo
-- Edit soal gambar hang
-- Gambar soal di menu koreksi
-- Hapus jadwal ujian
-- Hapus siswa dari rombel
-- Download soal ujian KP
-- Edit soal ketika ujian berlangsung
-- Mapel SD/MI
-- Cetak rapor PTS beda predikat
-- Kehadiran rapor di DKN
-- Rapor prestasi berbeda dengan arsip
-- Rapor kesehatan
-- Ttd kepsek rapor akhir
-- Mapel rapor berbeda dengan arsip
+Panduan Docker yang lebih lengkap tersedia di [DOCKER_GUIDE.md](DOCKER_GUIDE.md).
 
-- Struktur organisasi #admin
-- Reset waktu ujian siswa #pengawas
-- Search daftar siswa ada siswa lain kelas #wali kelas
-- Tugas/Materi guru membaca kelas lain #guru
-- Semua guru dianggap pengawas #pengawas
-- Soal menjodohkan dianggap terjawab #siswa
+## Perintah Docker
 
-______
-MIT License
+```bash
+# Lihat status
+docker compose ps
 
-Copyright (c) 2020 GarudaCBT
+# Lihat log aplikasi
+docker compose logs -f app
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+# Hentikan layanan
+docker compose stop
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+# Jalankan kembali layanan
+docker compose start
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+# Hapus container dan jaringan
+docker compose down
+```
+
+Perintah `docker compose down` tidak menghapus volume database `db_data`.
+
+## Backup dan Restore
+
+### Melalui phpMyAdmin
+
+1. Buka http://localhost:8081.
+2. Login sebagai `garudacbt` dengan kata sandi `garuda123`, atau sebagai `root` dengan kata sandi `rootsecret`.
+3. Pilih database `garudacbt`.
+4. Gunakan tab **Export** untuk backup atau **Import** untuk restore.
+
+### Melalui Terminal
+
+```bash
+# Backup
+docker exec garudacbt_db mariadb-dump -u garudacbt -pgaruda123 garudacbt > backup_garuda.sql
+
+# Restore
+docker exec -i garudacbt_db mariadb -u garudacbt -pgaruda123 garudacbt < backup_garuda.sql
+```
+
+Simpan backup di luar folder proyek dan uji hasil restore sebelum mengganti database produksi.
+
+## Integrasi Eksternal
+
+Konfigurasi produksi disarankan disimpan pada `application/config/integration.local.php` agar tidak ditimpa deployment. Konfigurasi lingkungan berikut juga didukung:
+
+| Variabel | Fungsi |
+|---|---|
+| `CBT_WORKSPACE_URL` | Alamat workspace eksternal |
+| `CBT_INTEGRATION_KEY` | Kunci integrasi bawaan |
+| `CBT_HMAC_SECRET` | Rahasia HMAC bawaan |
+| `CBT_HMAC_SECRETS_JSON` | Beberapa pasangan kunci dan rahasia HMAC dalam JSON |
+| `CBT_ALLOWED_IPS` | Daftar IP yang diizinkan |
+| `CBT_HMAC_TOLERANCE_SECONDS` | Toleransi waktu tanda tangan |
+| `CBT_HTTP_TIMEOUT_SECONDS` | Timeout permintaan HTTP |
+| `CBT_VERIFY_SSL` | Aktifkan atau nonaktifkan verifikasi SSL |
+| `GARUDACBT_ENCRYPTION_KEY` | Kunci enkripsi sesi/integrasi |
+
+Gunakan secret acak yang kuat dan sama antara Garuda CBT serta workspace. Jangan menaruh secret production pada README, commit, atau file contoh.
+
+> **Catatan Allowlist Produksi:** Default `application/config/integration.php` telah mengaktifkan `competition_event`, `external_participant`, dan `competition_participant` di samping tipe Stage-1 (`exam_schedule`, `internal_student`, `student`). Pastikan `application/config/integration.local.php` di server produksi tidak meng-override ketiga kunci allowlist tersebut kembali ke nilai Stage-1 saja.
+
+Dokumentasi operasional lengkap tersedia di [docs/integration-operations.md](docs/integration-operations.md). Aturan deployment, file produksi yang dilindungi, cron, dan workflow GitHub Actions tersedia di [docs/deployment.md](docs/deployment.md).
+
+## Pengembangan
+
+Proyek menggunakan CodeIgniter 3 dan Composer untuk dependency PHP.
+
+```bash
+composer install
+```
+
+Dependency utama mencakup PhpSpreadsheet, PhpWord, DomPDF, dan ekstensi PHP yang tercantum pada `composer.json`.
+
+### Pemeriksaan Lokal
+
+```bash
+php -l application/config/integration.php
+php -l application/controllers/Integration_api.php
+php -l application/controllers/Sso.php
+php -l application/models/Integration_model.php
+php -l application/hooks/Integration_hooks.php
+php tests/run_all.php
+```
+
+Suite `php tests/run_all.php` menjalankan 6 file pengujian terisolasi berbasis SQLite `:memory:` termasuk `tests/ExternalCompetitionIntegrationTest.php`.
+
+Jangan menjalankan migrasi atau seeder database langsung pada database development/production tanpa persetujuan dan backup. Migrasi integrasi bersifat aditif; jalur deployment otomatis atau skrip migrasi hanya boleh dijalankan menurut [aturan deployment](docs/deployment.md).
+
+## Lisensi
+
+Garuda CBT menggunakan lisensi MIT. Teks lengkap lisensi tersedia pada [license.txt](license.txt).
+
+Aplikasi disediakan gratis tanpa syarat berbayar dari pengembang. Pengguna yang memodifikasi aplikasi bertanggung jawab atas perubahan dan operasionalnya.

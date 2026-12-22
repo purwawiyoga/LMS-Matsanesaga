@@ -133,9 +133,9 @@ class Sso extends CI_Controller
             return $this->abortError($status, $message);
         }
 
-        $enabledSources = $this->getConfigList('enabled_event_sources', ['exam_schedule', 'competition_event']);
+        $enabledSources = $this->getConfigList('enabled_event_sources', ['exam_schedule', 'competition_event', 'ppdb_selection']);
         $enabledAudiences = $this->getConfigList('enabled_audience_types', ['internal_student', 'external_participant']);
-        $enabledParticipants = $this->getConfigList('enabled_participant_types', ['student', 'competition_participant']);
+        $enabledParticipants = $this->getConfigList('enabled_participant_types', ['student', 'competition_participant', 'ppdb_applicant']);
 
         $eventSource = trim((string) ($decoded['event_source'] ?? ''));
         $audienceType = trim((string) ($decoded['audience_type'] ?? ''));
@@ -638,9 +638,9 @@ class Sso extends CI_Controller
         }
 
         return [
-            'enabled_event_sources' => ['exam_schedule', 'competition_event'],
+            'enabled_event_sources' => ['exam_schedule', 'competition_event', 'ppdb_selection'],
             'enabled_audience_types' => ['internal_student', 'external_participant'],
-            'enabled_participant_types' => ['student', 'competition_participant'],
+            'enabled_participant_types' => ['student', 'competition_participant', 'ppdb_applicant'],
         ];
     }
 

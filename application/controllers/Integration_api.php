@@ -340,7 +340,7 @@ class Integration_api extends CI_Controller
         $config = $this->integrationClient->getConfig();
         $enabledEventSources = is_array($config['enabled_event_sources'] ?? null)
             ? $config['enabled_event_sources']
-            : array('exam_schedule', 'competition_event');
+            : array('exam_schedule', 'competition_event', 'ppdb_selection');
         $eventSource = trim((string) ($payload['event_source'] ?? 'exam_schedule'));
         if (! in_array($eventSource, $enabledEventSources, true)) {
             return $this->jsonResponse(array(
@@ -529,13 +529,13 @@ class Integration_api extends CI_Controller
         $config = $this->integrationClient->getConfig();
         $enabledEventSources = is_array($config['enabled_event_sources'] ?? null)
             ? $config['enabled_event_sources']
-            : array('exam_schedule', 'competition_event');
+            : array('exam_schedule', 'competition_event', 'ppdb_selection');
         $enabledAudienceTypes = is_array($config['enabled_audience_types'] ?? null)
             ? $config['enabled_audience_types']
             : array('internal_student', 'external_participant');
         $enabledParticipantTypes = is_array($config['enabled_participant_types'] ?? null)
             ? $config['enabled_participant_types']
-            : array('student', 'competition_participant');
+            : array('student', 'competition_participant', 'ppdb_applicant');
 
         $eventSource = trim((string) ($payload['event_source'] ?? ''));
         if (! in_array($eventSource, $enabledEventSources, true)) {
