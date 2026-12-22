@@ -2601,6 +2601,115 @@ class Integration_model extends CI_Model
     }
 
     /**
+     * Returns deduplicated positive IDs of all Workspace-synced banks and schedules.
+     *
+     * @return array{synced_bank_ids: array<int, int>, synced_jadwal_ids: array<int, int>}
+     */
+    public function getSyncedBankAndScheduleIds(): array
+    {
+        $rows = $this->fetchAll('SELECT id_bank, id_jadwal FROM integration_exam_events');
+        $bankIds = [];
+        $jadwalIds = [];
+
+        foreach ($rows as $row) {
+            $bid = (int) ($row['id_bank'] ?? 0);
+            $jid = (int) ($row['id_jadwal'] ?? 0);
+            if ($bid > 0) {
+                $bankIds[] = $bid;
+            }
+            if ($jid > 0) {
+                $jadwalIds[] = $jid;
+            }
+        }
+
+        return [
+            'synced_bank_ids' => array_values(array_unique($bankIds)),
+            'synced_jadwal_ids' => array_values(array_unique($jadwalIds)),
+        ];
+    }
+
+    /**
+     * Combined access scope for a teacher: assigned Workspace-synced exams + own local UH exams.
+     *
+     * @return array{
+     *   id_guru: ?int,
+     *   events: array<int, array<string, mixed>>,
+     *   synced_bank_ids: array<int, int>,
+     *   synced_jadwal_ids: array<int, int>,
+     *   allowed_synced_bank_ids: array<int, int>,
+     *   allowed_synced_jadwal_ids: array<int, int>,
+     *   own_local_bank_ids: array<int, int>,
+     *   own_local_jadwal_ids: array<int, int>,
+     *   accessible_bank_ids: array<int, int>,
+     *   accessible_jadwal_ids: array<int, int>
+     * }
+     */
+    public function getTeacherAccessScope(int $idUser): array
+    {
+        $base = $this->getAllowedEventsForTeacherUser($idUser);
+        $synced = $this->getSyncedBankAndScheduleIds();
+        $idGuru = $base['id_guru'];
+
+        $ownLocalBankIds = [];
+        $ownLocalJadwalIds = [];
+
+        if ($idGuru !== null && $idGuru > 0) {
+            $bankRows = $this->fetchAll(
+                'SELECT id_bank FROM cbt_bank_soal WHERE bank_guru_id = ?',
+                [$idGuru]
+            );
+            foreach ($bankRows as $row) {
+                $bid = (int) ($row['id_bank'] ?? 0);
+                if ($bid > 0 && ! in_array($bid, $synced['synced_bank_ids'], true)) {
+                    $ownLocalBankIds[] = $bid;
+                }
+            }
+
+            $jadwalRows = $this->fetchAll(
+                'SELECT j.id_jadwal
+                 FROM cbt_jadwal j
+                 INNER JOIN cbt_bank_soal b ON b.id_bank = j.id_bank
+                 WHERE b.bank_guru_id = ?',
+                [$idGuru]
+            );
+            foreach ($jadwalRows as $row) {
+                $jid = (int) ($row['id_jadwal'] ?? 0);
+                if ($jid > 0 && ! in_array($jid, $synced['synced_jadwal_ids'], true)) {
+                    $ownLocalJadwalIds[] = $jid;
+                }
+            }
+        }
+
+        $ownLocalBankIds = array_values(array_unique($ownLocalBankIds));
+        $ownLocalJadwalIds = array_values(array_unique($ownLocalJadwalIds));
+
+        return [
+            'id_guru' => $idGuru,
+            'events' => $base['events'],
+            'synced_bank_ids' => $synced['synced_bank_ids'],
+            'synced_jadwal_ids' => $synced['synced_jadwal_ids'],
+            'allowed_synced_bank_ids' => $base['allowed_bank_ids'],
+            'allowed_synced_jadwal_ids' => $base['allowed_jadwal_ids'],
+            'own_local_bank_ids' => $ownLocalBankIds,
+            'own_local_jadwal_ids' => $ownLocalJadwalIds,
+            'accessible_bank_ids' => array_values(array_unique(array_merge($base['allowed_bank_ids'], $ownLocalBankIds))),
+            'accessible_jadwal_ids' => array_values(array_unique(array_merge($base['allowed_jadwal_ids'], $ownLocalJadwalIds))),
+        ];
+    }
+
+    public function findBankIdBySoalId(int $idSoal): ?int
+    {
+        if ($idSoal <= 0) {
+            return null;
+        }
+
+        $row = $this->fetchOne('SELECT bank_id FROM cbt_soal WHERE id_soal = ? LIMIT 1', [$idSoal]);
+        $bankId = $row !== null ? (int) ($row['bank_id'] ?? 0) : 0;
+
+        return $bankId > 0 ? $bankId : null;
+    }
+
+    /**
      * Live lookup against integration_exam_events for a student user.
      *
      * @return array{id_siswa:?int, is_linked:bool, allowed_jadwal_ids:array<int, int>, is_temporary:bool, is_active:bool, expires_at:?string, participant_type:?string}

@@ -446,19 +446,140 @@ require_once APPPATH . 'controllers' . DIRECTORY_SEPARATOR . 'Sso.php';
     $hooks->setTestContext($pdo, ['ci' => $ciTeacher, 'class' => 'cbtbanksoal', 'method' => 'buatsoal', 'segments' => [3 => (string) $idBankA]]);
     garuda_test_assert($hooks->post_controller_constructor() === true, 'Teacher must be allowed on assigned bank A');
 
-    // Teacher blocked from creating new bank or managing unassigned bank B
-    $hooks->setTestContext($pdo, ['ci' => $ciTeacher, 'class' => 'cbtbanksoal', 'method' => 'addbank', 'segments' => []]);
-    garuda_test_assert($hooks->post_controller_constructor() === false && $hooks->getLastResponse()['status'] === 403, 'Teacher must be blocked from cbtbanksoal/addbank');
+    // Teacher CAN create new local UH bank soal and new local UH schedule
+    $teacherLinkARow = $model->fetchOne('SELECT id_guru FROM integration_teacher_links WHERE workspace_user_id = 15');
+    $teacherLinkBRow = $model->fetchOne('SELECT id_guru FROM integration_teacher_links WHERE workspace_user_id = 16');
+    $idGuruA = (int) $teacherLinkARow['id_guru'];
+    $idGuruB = (int) $teacherLinkBRow['id_guru'];
 
+    $hooks->setTestContext($pdo, ['ci' => $ciTeacher, 'class' => 'cbtbanksoal', 'method' => 'addbank', 'segments' => []]);
+    garuda_test_assert($hooks->post_controller_constructor() === true, 'Teacher must be allowed to open cbtbanksoal/addbank for local UH');
+
+    $_POST = ['id_bank' => '', 'guru' => (string) $idGuruA, 'kode' => 'UH-MTK-1'];
+    $hooks->setTestContext($pdo, ['ci' => $ciTeacher, 'class' => 'cbtbanksoal', 'method' => 'savebank', 'segments' => []]);
+    garuda_test_assert($hooks->post_controller_constructor() === true, 'Teacher must be allowed to save a new local UH bank for self');
+
+    $_POST = ['id_bank' => '', 'guru' => (string) $idGuruB, 'kode' => 'UH-SPOOF'];
+    $hooks->setTestContext($pdo, ['ci' => $ciTeacher, 'class' => 'cbtbanksoal', 'method' => 'savebank', 'segments' => []]);
+    garuda_test_assert($hooks->post_controller_constructor() === false && $hooks->getLastResponse()['status'] === 403, 'Teacher must be blocked from creating bank impersonating another teacher');
+
+    // Seed local UH banks & schedules for Teacher A and Teacher B (NOT in integration_exam_events)
+    $model->insertRow('cbt_bank_soal', [
+        'bank_jenis_id' => 1,
+        'bank_kode' => 'UH-MTK-LOCAL',
+        'bank_level' => '7',
+        'bank_kelas' => serialize([]),
+        'bank_guru_id' => $idGuruA,
+        'bank_nama' => 'Ulangan Harian Matematika',
+        'id_tp' => 1,
+        'id_smt' => 1,
+        'status' => 1,
+    ]);
+    $localBankA = (int) $model->fetchOne('SELECT id_bank FROM cbt_bank_soal WHERE bank_kode = ?', ['UH-MTK-LOCAL'])['id_bank'];
+    $model->insertRow('cbt_jadwal', [
+        'id_tp' => '1',
+        'id_smt' => '1',
+        'id_bank' => $localBankA,
+        'id_jenis' => 1,
+        'tgl_mulai' => '2026-12-12',
+        'tgl_selesai' => '2026-12-13',
+        'durasi_ujian' => 45,
+        'token' => 0,
+        'status' => 1,
+    ]);
+    $localJadwalA = (int) $model->fetchOne('SELECT id_jadwal FROM cbt_jadwal WHERE id_bank = ?', [$localBankA])['id_jadwal'];
+
+    $model->insertRow('cbt_bank_soal', [
+        'bank_jenis_id' => 1,
+        'bank_kode' => 'UH-IPA-LOCAL',
+        'bank_level' => '7',
+        'bank_kelas' => serialize([]),
+        'bank_guru_id' => $idGuruB,
+        'bank_nama' => 'Ulangan Harian IPA',
+        'id_tp' => 1,
+        'id_smt' => 1,
+        'status' => 1,
+    ]);
+    $localBankB = (int) $model->fetchOne('SELECT id_bank FROM cbt_bank_soal WHERE bank_kode = ?', ['UH-IPA-LOCAL'])['id_bank'];
+    $model->insertRow('cbt_jadwal', [
+        'id_tp' => '1',
+        'id_smt' => '1',
+        'id_bank' => $localBankB,
+        'id_jenis' => 1,
+        'tgl_mulai' => '2026-12-12',
+        'tgl_selesai' => '2026-12-13',
+        'durasi_ujian' => 45,
+        'token' => 0,
+        'status' => 1,
+    ]);
+    $localJadwalB = (int) $model->fetchOne('SELECT id_jadwal FROM cbt_jadwal WHERE id_bank = ?', [$localBankB])['id_jadwal'];
+
+    // Teacher A full access on own local UH bank & schedule
+    $_POST = [];
+    $hooks->setTestContext($pdo, ['ci' => $ciTeacher, 'class' => 'cbtbanksoal', 'method' => 'buatsoal', 'segments' => [3 => (string) $localBankA]]);
+    garuda_test_assert($hooks->post_controller_constructor() === true, 'Teacher A must be allowed to author own local UH bank');
+
+    $hooks->setTestContext($pdo, ['ci' => $ciTeacher, 'class' => 'cbtbanksoal', 'method' => 'editbank', 'segments' => [3 => (string) $localBankA]]);
+    garuda_test_assert($hooks->post_controller_constructor() === true, 'Teacher A must be allowed to edit own local UH bank');
+
+    $hooks->setTestContext($pdo, ['ci' => $ciTeacher, 'class' => 'cbtjadwal', 'method' => 'add', 'segments' => [3 => '0']]);
+    garuda_test_assert($hooks->post_controller_constructor() === true, 'Teacher A must be allowed to open cbtjadwal/add/0 for local UH');
+
+    $_POST = ['id_jadwal' => '0', 'bank_id' => (string) $localBankA];
+    $hooks->setTestContext($pdo, ['ci' => $ciTeacher, 'class' => 'cbtjadwal', 'method' => 'savejadwal', 'segments' => []]);
+    garuda_test_assert($hooks->post_controller_constructor() === true, 'Teacher A must be allowed to save new local UH schedule using own local bank');
+
+    $_POST = ['id_jadwal' => '0', 'bank_id' => (string) $idBankA];
+    $hooks->setTestContext($pdo, ['ci' => $ciTeacher, 'class' => 'cbtjadwal', 'method' => 'savejadwal', 'segments' => []]);
+    garuda_test_assert($hooks->post_controller_constructor() === false && $hooks->getLastResponse()['status'] === 403, 'Teacher A must be blocked from attaching new schedule to Workspace-synced bank');
+
+    $_POST = ['id_jadwal' => '0', 'bank_id' => (string) $localBankB];
+    $hooks->setTestContext($pdo, ['ci' => $ciTeacher, 'class' => 'cbtjadwal', 'method' => 'savejadwal', 'segments' => []]);
+    garuda_test_assert($hooks->post_controller_constructor() === false && $hooks->getLastResponse()['status'] === 403, 'Teacher A must be blocked from attaching new schedule to another teacher local bank');
+
+    $_POST = ['id_jadwal' => (string) $localJadwalA];
+    $hooks->setTestContext($pdo, ['ci' => $ciTeacher, 'class' => 'cbtjadwal', 'method' => 'deletejadwal', 'segments' => []]);
+    garuda_test_assert($hooks->post_controller_constructor() === true, 'Teacher A must be allowed to delete own local UH schedule');
+
+    $_POST = ['id_bank' => (string) $localBankA];
+    $hooks->setTestContext($pdo, ['ci' => $ciTeacher, 'class' => 'cbtbanksoal', 'method' => 'deletebank', 'segments' => []]);
+    garuda_test_assert($hooks->post_controller_constructor() === true, 'Teacher A must be allowed to delete own local UH bank');
+
+    $_POST = ['id_bank' => (string) $idBankA];
+    $hooks->setTestContext($pdo, ['ci' => $ciTeacher, 'class' => 'cbtbanksoal', 'method' => 'deletebank', 'segments' => []]);
+    garuda_test_assert($hooks->post_controller_constructor() === false && $hooks->getLastResponse()['status'] === 403, 'Teacher A must be blocked from deleting Workspace-synced bank');
+
+    $_POST = ['id_jadwal' => (string) $idJadwalA];
+    $hooks->setTestContext($pdo, ['ci' => $ciTeacher, 'class' => 'cbtjadwal', 'method' => 'deletejadwal', 'segments' => []]);
+    garuda_test_assert($hooks->post_controller_constructor() === false && $hooks->getLastResponse()['status'] === 403, 'Teacher A must be blocked from deleting Workspace-synced schedule');
+
+    $_POST = ['jadwal' => (string) $localJadwalA];
+    $hooks->setTestContext($pdo, ['ci' => $ciTeacher, 'class' => 'cbtnilai', 'method' => 'simpankoreksi', 'segments' => []]);
+    garuda_test_assert($hooks->post_controller_constructor() === true, 'Teacher A must be allowed to grade own local UH schedule');
+
+    // Teacher A still blocked from unassigned Workspace bank B, Workspace schedule B, and Teacher B local UH bank/schedule
+    $_POST = [];
     $hooks->setTestContext($pdo, ['ci' => $ciTeacher, 'class' => 'cbtbanksoal', 'method' => 'editbank', 'segments' => [3 => (string) $idBankB]]);
     garuda_test_assert($hooks->post_controller_constructor() === false && $hooks->getLastResponse()['status'] === 403, 'Teacher must be blocked from unassigned bank B');
 
-    $hooks->setTestContext($pdo, ['ci' => $ciTeacher, 'class' => 'cbtjadwal', 'method' => 'add', 'segments' => [3 => '0']]);
-    garuda_test_assert($hooks->post_controller_constructor() === false && $hooks->getLastResponse()['status'] === 403, 'Teacher must be blocked from cbtjadwal/add/0');
+    $hooks->setTestContext($pdo, ['ci' => $ciTeacher, 'class' => 'cbtbanksoal', 'method' => 'editbank', 'segments' => [3 => (string) $localBankB]]);
+    garuda_test_assert($hooks->post_controller_constructor() === false && $hooks->getLastResponse()['status'] === 403, 'Teacher A must be blocked from Teacher B local UH bank');
 
     $_POST = ['jadwal' => (string) $idJadwalB];
     $hooks->setTestContext($pdo, ['ci' => $ciTeacher, 'class' => 'cbtnilai', 'method' => 'simpankoreksi', 'segments' => []]);
     garuda_test_assert($hooks->post_controller_constructor() === false && $hooks->getLastResponse()['status'] === 403, 'Teacher must be blocked from grading unassigned schedule B');
+
+    $_POST = ['jadwal' => (string) $localJadwalB];
+    $hooks->setTestContext($pdo, ['ci' => $ciTeacher, 'class' => 'cbtnilai', 'method' => 'simpankoreksi', 'segments' => []]);
+    garuda_test_assert($hooks->post_controller_constructor() === false && $hooks->getLastResponse()['status'] === 403, 'Teacher A must be blocked from grading Teacher B local UH schedule');
+
+    // post_controller on local UH schedule must NOT enqueue outbox rows
+    $outboxBeforeLocal = (int) $model->fetchOne('SELECT COUNT(*) AS cnt FROM integration_result_outbox')['cnt'];
+    $_POST = ['jadwal' => (string) $localJadwalA, 'siswa' => (string) $studentLink101['id_siswa']];
+    $hooks->setTestContext($pdo, ['ci' => $ciTeacher, 'class' => 'cbtnilai', 'method' => 'simpankoreksi', 'segments' => []]);
+    $hooks->post_controller();
+    $outboxAfterLocal = (int) $model->fetchOne('SELECT COUNT(*) AS cnt FROM integration_result_outbox')['cnt'];
+    garuda_test_assert($outboxAfterLocal === $outboxBeforeLocal, 'Local UH grading must not enqueue Workspace result outbox rows');
 
     // Mid-session revocation: remove Teacher A via syncEvent while session still holds [$idBankA]
     $model->syncEvent([
@@ -495,6 +616,10 @@ require_once APPPATH . 'controllers' . DIRECTORY_SEPARATOR . 'Sso.php';
     $_POST = [];
     $hooks->setTestContext($pdo, ['ci' => $ciTeacher, 'class' => 'cbtbanksoal', 'method' => 'buatsoal', 'segments' => [3 => (string) $idBankA]]);
     garuda_test_assert($hooks->post_controller_constructor() === false && $hooks->getLastResponse()['status'] === 403, 'Mid-session teacher revocation must block next request immediately');
+
+    // Mid-session Workspace revocation must NOT lock teacher out of own local UH bank
+    $hooks->setTestContext($pdo, ['ci' => $ciTeacher, 'class' => 'cbtbanksoal', 'method' => 'buatsoal', 'segments' => [3 => (string) $localBankA]]);
+    garuda_test_assert($hooks->post_controller_constructor() === true, 'Teacher A must retain access to own local UH bank after Workspace revocation');
 
     // 4c. Admin retains full cross-subject access
     $ciAdmin = garuda_test_make_ci_stub($pdo, [
@@ -611,8 +736,10 @@ require_once APPPATH . 'controllers' . DIRECTORY_SEPARATOR . 'Sso.php';
     garuda_test_assert($hooks->post_controller_constructor() === false && $hooks->getLastResponse()['status'] === 403, 'Student portal_lms must still block cbtbanksoal');
     $hooks->setTestContext($pdo, ['ci' => $ciStudentLms, 'class' => 'siswa', 'method' => 'konfirmasi', 'segments' => [3 => (string) $idJadwalB]]);
     garuda_test_assert($hooks->post_controller_constructor() === false && $hooks->getLastResponse()['status'] === 403, 'Student portal_lms must still block unassigned exam schedule');
+    $hooks->setTestContext($pdo, ['ci' => $ciStudentLms, 'class' => 'siswa', 'method' => 'konfirmasi', 'segments' => [3 => (string) $localJadwalA]]);
+    garuda_test_assert($hooks->post_controller_constructor() === true, 'Student portal_lms must allow local UH exam schedule');
 
-    // Student portal_cbt -> siswa/cbt, strict CBT scope
+    // Student portal_cbt -> siswa/cbt, strict on Workspace exams but allows local UH
     $_GET = ['ticket' => str_repeat('8', 64)];
     $studentCbtSession = new GarudaTestSession();
     $ionStudentCbt = $makeIonAuthModelStub();
@@ -644,6 +771,20 @@ require_once APPPATH . 'controllers' . DIRECTORY_SEPARATOR . 'Sso.php';
     ]);
     garuda_test_assert($ssoStudentCbt->launch() === true && $ssoStudentCbt->getLastResult()['redirect'] === 'siswa/cbt', 'Student portal_cbt must redirect to siswa/cbt');
     garuda_test_assert($studentCbtSession->userdata('cbt_sso_mode') === 'cbt', 'Student portal_cbt must set cbt_sso_mode=cbt');
+
+    $ciStudentPortalCbt = garuda_test_make_ci_stub($pdo, [
+        'groups' => ['siswa'],
+        'session' => [
+            'user_id' => (int) $studentUserRow['id'],
+            'cbt_sso_active' => true,
+            'cbt_sso_mode' => 'cbt',
+            'cbt_sso_event_source' => 'portal_cbt',
+        ],
+    ]);
+    $hooks->setTestContext($pdo, ['ci' => $ciStudentPortalCbt, 'class' => 'siswa', 'method' => 'konfirmasi', 'segments' => [3 => (string) $localJadwalA]]);
+    garuda_test_assert($hooks->post_controller_constructor() === true, 'Student portal_cbt must allow local UH exam schedule');
+    $hooks->setTestContext($pdo, ['ci' => $ciStudentPortalCbt, 'class' => 'siswa', 'method' => 'konfirmasi', 'segments' => [3 => (string) $idJadwalB]]);
+    garuda_test_assert($hooks->post_controller_constructor() === false && $hooks->getLastResponse()['status'] === 403, 'Student portal_cbt must still block unassigned Workspace exam schedule');
 
     // Teacher portal_lms -> dashboard
     $_GET = ['ticket' => str_repeat('9', 64)];

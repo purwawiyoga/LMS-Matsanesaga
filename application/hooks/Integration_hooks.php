@@ -109,8 +109,9 @@ class Integration_hooks
         if ($CI->ion_auth->in_group('siswa')) {
             $ssoActive = (bool) $CI->session->userdata('cbt_sso_active');
             $ssoMode = strtolower(trim((string) ($CI->session->userdata('cbt_sso_mode') ?? '')));
+            $ssoEventSource = strtolower(trim((string) ($CI->session->userdata('cbt_sso_event_source') ?? '')));
 
-            return $this->enforceStudentScope($model, $userId, $ssoActive, $class, $method, $segments, $ssoMode);
+            return $this->enforceStudentScope($model, $userId, $ssoActive, $class, $method, $segments, $ssoMode, $ssoEventSource);
         }
 
         return true;
@@ -144,6 +145,9 @@ class Integration_hooks
 
         $enqueuedAttemptIds = [];
         foreach ($pairs as $pair) {
+            if ($model->getExamEventByJadwal($pair['id_jadwal']) === null) {
+                continue;
+            }
             $isRegrade = $isTeacherGrade;
             $res = $model->finalizeOrUpdateAttempt($pair['id_jadwal'], $pair['id_siswa'], $isRegrade);
             if ($res !== null && ! empty($res['outbox_id']) && ! empty($res['attempt']['attempt_id'])) {
@@ -321,28 +325,90 @@ class Integration_hooks
             return true;
         }
 
-        $scope = $model->getAllowedEventsForTeacherUser($userId);
-        $allowedBankIds = $scope['allowed_bank_ids'];
-        $allowedJadwalIds = $scope['allowed_jadwal_ids'];
+        $scope = $model->getTeacherAccessScope($userId);
+        $idGuru = $scope['id_guru'];
+        $syncedBankIds = $scope['synced_bank_ids'];
+        $syncedJadwalIds = $scope['synced_jadwal_ids'];
+        $ownLocalBankIds = $scope['own_local_bank_ids'];
+        $ownLocalJadwalIds = $scope['own_local_jadwal_ids'];
+        $accessibleBankIds = $scope['accessible_bank_ids'];
+        $accessibleJadwalIds = $scope['accessible_jadwal_ids'];
 
         if ($class === 'cbtbanksoal') {
             if ($method === 'addbank') {
-                return $this->abortForbidden('Pembuatan bank soal baru dilakukan melalui sinkronisasi Workspace.', false);
+                if ($idGuru === null || $idGuru <= 0) {
+                    return $this->abortForbidden('Akun guru belum terhubung untuk membuat bank soal.', false);
+                }
+
+                return true;
             }
 
-            $bankRestrictedMethods = [
-                'editbank', 'detail', 'buatsoal', 'soal', 'importsoal', 'getsoalsiswa',
-                'copybanksoal', 'deletebank', 'deleteallbank', 'savesoal', 'hapussoal',
-                'tambahsoal', 'savebank', 'uploadfile',
-            ];
+            if ($method === 'savebank') {
+                $targetBankIds = $this->extractIdsFromRequest(['id_bank', 'bank_id', 'bank'], $segments[3] ?? null);
+                if ($targetBankIds === []) {
+                    if ($idGuru === null || $idGuru <= 0) {
+                        return $this->abortForbidden('Akun guru belum terhubung untuk membuat bank soal.', false);
+                    }
+                    if (
+                        isset($_POST['guru'])
+                        && is_numeric($_POST['guru'])
+                        && (int) $_POST['guru'] > 0
+                        && (int) $_POST['guru'] !== $idGuru
+                    ) {
+                        return $this->abortForbidden('Anda hanya dapat membuat bank soal atas nama akun guru Anda sendiri.', false);
+                    }
 
-            if (in_array($method, $bankRestrictedMethods, true)) {
+                    return true;
+                }
+
+                foreach ($targetBankIds as $bankId) {
+                    if (! in_array($bankId, $accessibleBankIds, true)) {
+                        return $this->abortForbidden('Anda tidak ditugaskan pada bank soal ini.', false);
+                    }
+                }
+
+                return true;
+            }
+
+            if (in_array($method, ['deletebank', 'deleteallbank'], true)) {
                 $targetBankIds = $this->extractIdsFromRequest(['id_bank', 'bank_id', 'bank', 'ids', 'checked'], $segments[3] ?? null);
                 if ($targetBankIds === []) {
                     return $this->abortForbidden('Akses bank soal tidak diizinkan.', false);
                 }
                 foreach ($targetBankIds as $bankId) {
-                    if (! in_array($bankId, $allowedBankIds, true)) {
+                    if (in_array($bankId, $syncedBankIds, true)) {
+                        return $this->abortForbidden('Bank soal sinkronisasi Workspace tidak dapat dihapus oleh guru.', false);
+                    }
+                    if (! in_array($bankId, $ownLocalBankIds, true)) {
+                        return $this->abortForbidden('Anda tidak ditugaskan pada bank soal ini.', false);
+                    }
+                }
+
+                return true;
+            }
+
+            $bankRestrictedMethods = [
+                'editbank', 'detail', 'buatsoal', 'soal', 'importsoal', 'getsoalsiswa',
+                'copybanksoal', 'savesoal', 'hapussoal', 'tambahsoal', 'uploadfile',
+            ];
+
+            if (in_array($method, $bankRestrictedMethods, true)) {
+                $targetBankIds = $this->extractIdsFromRequest(['id_bank', 'bank_id', 'bank', 'ids', 'checked'], $segments[3] ?? null);
+                if ($targetBankIds === [] && in_array($method, ['uploadfile', 'hapussoal'], true)) {
+                    $soalIds = $this->extractIdsFromRequest(['id_soal', 'soal_id'], null);
+                    foreach ($soalIds as $soalId) {
+                        $mappedBankId = $model->findBankIdBySoalId($soalId);
+                        if ($mappedBankId !== null) {
+                            $targetBankIds[] = $mappedBankId;
+                        }
+                    }
+                    $targetBankIds = array_values(array_unique($targetBankIds));
+                }
+                if ($targetBankIds === []) {
+                    return $this->abortForbidden('Akses bank soal tidak diizinkan.', false);
+                }
+                foreach ($targetBankIds as $bankId) {
+                    if (! in_array($bankId, $accessibleBankIds, true)) {
                         return $this->abortForbidden('Anda tidak ditugaskan pada bank soal ini.', false);
                     }
                 }
@@ -354,15 +420,69 @@ class Integration_hooks
         if ($class === 'cbtjadwal') {
             if ($method === 'add') {
                 $segId = (int) ($segments[3] ?? 0);
-                if ($segId <= 0 || ! in_array($segId, $allowedJadwalIds, true)) {
+                if ($segId <= 0) {
+                    if ($idGuru === null || $idGuru <= 0) {
+                        return $this->abortForbidden('Akun guru belum terhubung untuk membuat jadwal.', false);
+                    }
+
+                    return true;
+                }
+                if (! in_array($segId, $accessibleJadwalIds, true)) {
                     return $this->abortForbidden('Pembuatan atau perubahan jadwal di luar penugasan Anda tidak diizinkan.', false);
                 }
 
                 return true;
             }
 
-            $jadwalMutating = ['savejadwal', 'deletejadwal', 'deletealljadwal', 'edit'];
-            if (in_array($method, $jadwalMutating, true)) {
+            if ($method === 'savejadwal') {
+                $targetJadwalIds = $this->extractIdsFromRequest(['id_jadwal', 'jadwal'], $segments[3] ?? null);
+                $targetBankIds = $this->extractIdsFromRequest(['id_bank', 'bank_id', 'bank'], null);
+
+                if ($targetJadwalIds === []) {
+                    if ($idGuru === null || $idGuru <= 0 || $targetBankIds === []) {
+                        return $this->abortForbidden('Jadwal baru hanya dapat menggunakan bank soal Ulangan Harian milik Anda sendiri.', false);
+                    }
+                    foreach ($targetBankIds as $bid) {
+                        if (! in_array($bid, $ownLocalBankIds, true)) {
+                            return $this->abortForbidden('Jadwal baru hanya dapat menggunakan bank soal Ulangan Harian milik Anda sendiri.', false);
+                        }
+                    }
+
+                    return true;
+                }
+
+                foreach ($targetJadwalIds as $jid) {
+                    if (! in_array($jid, $accessibleJadwalIds, true)) {
+                        return $this->abortForbidden('Anda tidak ditugaskan pada jadwal ujian ini.', false);
+                    }
+                }
+                foreach ($targetBankIds as $bid) {
+                    if (! in_array($bid, $accessibleBankIds, true)) {
+                        return $this->abortForbidden('Anda tidak ditugaskan pada bank soal jadwal ini.', false);
+                    }
+                }
+
+                return true;
+            }
+
+            if (in_array($method, ['deletejadwal', 'deletealljadwal'], true)) {
+                $targetJadwalIds = $this->extractIdsFromRequest(['id_jadwal', 'jadwal', 'checked'], $segments[3] ?? null);
+                if ($targetJadwalIds === []) {
+                    return $this->abortForbidden('Akses jadwal tidak diizinkan.', false);
+                }
+                foreach ($targetJadwalIds as $jid) {
+                    if (in_array($jid, $syncedJadwalIds, true)) {
+                        return $this->abortForbidden('Jadwal ujian sinkronisasi Workspace tidak dapat dihapus oleh guru.', false);
+                    }
+                    if (! in_array($jid, $ownLocalJadwalIds, true)) {
+                        return $this->abortForbidden('Anda tidak ditugaskan pada jadwal ujian ini.', false);
+                    }
+                }
+
+                return true;
+            }
+
+            if ($method === 'edit') {
                 $targetJadwalIds = $this->extractIdsFromRequest(['id_jadwal', 'jadwal', 'checked'], $segments[3] ?? null);
                 $targetBankIds = $this->extractIdsFromRequest(['id_bank', 'bank_id', 'bank'], null);
 
@@ -370,12 +490,12 @@ class Integration_hooks
                     return $this->abortForbidden('Akses jadwal tidak diizinkan.', false);
                 }
                 foreach ($targetJadwalIds as $jid) {
-                    if (! in_array($jid, $allowedJadwalIds, true)) {
+                    if (! in_array($jid, $accessibleJadwalIds, true)) {
                         return $this->abortForbidden('Anda tidak ditugaskan pada jadwal ujian ini.', false);
                     }
                 }
                 foreach ($targetBankIds as $bid) {
-                    if (! in_array($bid, $allowedBankIds, true)) {
+                    if (! in_array($bid, $accessibleBankIds, true)) {
                         return $this->abortForbidden('Anda tidak ditugaskan pada bank soal jadwal ini.', false);
                     }
                 }
@@ -394,12 +514,12 @@ class Integration_hooks
         }
 
         foreach ($targetJadwalIds as $jid) {
-            if (! in_array($jid, $allowedJadwalIds, true)) {
+            if (! in_array($jid, $accessibleJadwalIds, true)) {
                 return $this->abortForbidden('Anda tidak memiliki akses ke jadwal ujian ini.', false);
             }
         }
         foreach ($targetBankIds as $bid) {
-            if (! in_array($bid, $allowedBankIds, true)) {
+            if (! in_array($bid, $accessibleBankIds, true)) {
                 return $this->abortForbidden('Anda tidak memiliki akses ke bank soal ini.', false);
             }
         }
@@ -417,7 +537,8 @@ class Integration_hooks
         string $class,
         string $method,
         array $segments,
-        string $ssoMode = ''
+        string $ssoMode = '',
+        string $ssoEventSource = ''
     ): bool {
         $studentScope = $model->getAllowedScheduleIdsForStudentUser($userId);
         if (! $ssoActive && ! $studentScope['is_linked']) {
@@ -481,6 +602,8 @@ class Integration_hooks
             return true;
         }
 
+        $syncedJadwalIds = $model->getSyncedBankAndScheduleIds()['synced_jadwal_ids'];
+
         if ($ssoMode === 'lms') {
             if ($class === 'dashboard') {
                 return true;
@@ -498,7 +621,7 @@ class Integration_hooks
                     $targetJadwalIds[] = (int) $segments[3];
                 }
                 foreach (array_values(array_unique($targetJadwalIds)) as $jid) {
-                    if ($jid > 0 && ! in_array($jid, $allowedJadwalIds, true)) {
+                    if ($jid > 0 && in_array($jid, $syncedJadwalIds, true) && ! in_array($jid, $allowedJadwalIds, true)) {
                         return $this->abortForbidden('Anda tidak terdaftar pada jadwal ujian ini.', false);
                     }
                 }
@@ -526,8 +649,11 @@ class Integration_hooks
         }
 
         foreach (array_values(array_unique($targetJadwalIds)) as $jid) {
-            if ($jid > 0 && ! in_array($jid, $allowedJadwalIds, true)) {
-                return $this->abortForbidden('Anda tidak terdaftar pada jadwal ujian ini.', false);
+            if ($jid > 0) {
+                $mustCheckRoster = ($ssoEventSource !== 'portal_cbt') || in_array($jid, $syncedJadwalIds, true);
+                if ($mustCheckRoster && ! in_array($jid, $allowedJadwalIds, true)) {
+                    return $this->abortForbidden('Anda tidak terdaftar pada jadwal ujian ini.', false);
+                }
             }
         }
 
