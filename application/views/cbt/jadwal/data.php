@@ -46,85 +46,76 @@ if (isset($jadwal_ujian)) {
                     </div>
                 </div>
                 <div class="card-body">
-                    Kode Warna Jadwal:
-                    <table class="w-100">
-                        <tr>
-                            <td class="p-1" style="width: 20px"><i class="fas fa-square text-muted"></i></td>
-                            <td class="p-1">Tidak aktif</td>
-                            <td class="p-1" style="width: 20px"><i class="fas fa-square text-indigo"></i></td>
-                            <td class="p-1">Sedang dilaksanakan</td>
-                        </tr>
-                        <tr>
-                            <td class="p-1"><i class="fas fa-square text-yellow"></i></td>
-                            <td class="p-1">Tidak digunakan</td>
-                            <td class="p-1"><i class="fas fa-square text-fuchsia"></i></td>
-                            <td class="p-1">Selesai, belum rekap nilai</td>
-                        </tr>
-                        <tr>
-                            <td class="p-1"><i class="fas fa-square text-maroon"></i></td>
-                            <td class="p-1">Belum dimulai</td>
-                            <td class="p-1"><i class="fas fa-square text-success"></i></td>
-                            <td class="p-1">Selesai, sudah rekap nilai</td>
-                        </tr>
-                    </table>
+                    <div class="ui-legend-strip mb-3">
+                        <span class="ui-legend-label">Status:</span>
+                        <span class="ui-legend-pill"><span class="ui-legend-dot is-muted"></span> Tidak aktif</span>
+                        <span class="ui-legend-pill"><span class="ui-legend-dot is-warning"></span> Tidak digunakan</span>
+                        <span class="ui-legend-pill"><span class="ui-legend-dot is-danger"></span> Belum dimulai</span>
+                        <span class="ui-legend-pill"><span class="ui-legend-dot is-indigo"></span> Sedang dilaksanakan</span>
+                        <span class="ui-legend-pill"><span class="ui-legend-dot is-fuchsia"></span> Selesai (belum rekap)</span>
+                        <span class="ui-legend-pill"><span class="ui-legend-dot is-success"></span> Selesai (sudah rekap)</span>
+                    </div>
+                    <div class="d-flex flex-wrap align-items-center justify-content-between" style="gap: 0.65rem;">
+                        <div class="d-flex flex-wrap align-items-center" id="jadwal-status-chips" style="gap: 0.4rem;">
+                            <button type="button" class="ui-chip is-active" data-jadwal-filter="all">Semua</button>
+                            <button type="button" class="ui-chip" data-jadwal-filter="active">Berlangsung</button>
+                            <button type="button" class="ui-chip" data-jadwal-filter="upcoming">Belum Mulai</button>
+                            <button type="button" class="ui-chip" data-jadwal-filter="done">Selesai</button>
+                            <button type="button" class="ui-chip" data-jadwal-filter="inactive">Non Aktif</button>
+                        </div>
+                        <div class="ui-search-wrap">
+                            <i class="fas fa-search ui-search-icon"></i>
+                            <input type="search" id="jadwal-quick-search" class="form-control form-control-sm" placeholder="Cari mapel / kode / kelas...">
+                        </div>
+                    </div>
                 </div>
             </div>
 
-            <div class="row p-2" id="row-filter">
-                <div class="col-12 col-md-6">
-                    <table class="w-100">
-                        <tr>
-                            <td class="pr-2 text-bold">Filter:</td>
-                            <td>
-                                <?php echo form_dropdown(
-                                    'f',
-                                    $filters,
-                                    $id_filter,
-                                    'id="filter" class="form-control select2"'
-                                ); ?>
-                            </td>
-                            <td id="select-guru" class="d-none">
-                                <?php echo form_dropdown(
-                                    'guru',
-                                    $gurus,
-                                    $id_guru,
-                                    'id="guru" class="sel form-control select2"'
-                                ); ?>
-                            </td>
-                            <td id="select-mapel" class="d-none">
-                                <?php echo form_dropdown(
-                                    'mapel',
-                                    $mapels,
-                                    $id_mapel,
-                                    'id="mapel" class="sel form-control select2"'
-                                ); ?>
-                            </td>
-                            <td id="select-level" class="d-none">
-                                <?php echo form_dropdown(
-                                    'level',
-                                    $levels,
-                                    $id_level,
-                                    'id="level" class="sel form-control select2"'
-                                ); ?>
-                            </td>
-                        </tr>
-                    </table>
+            <div class="ui-sub-toolbar" id="row-filter">
+                <div class="ui-sub-toolbar-group" style="flex: 1 1 320px;">
+                    <span class="font-weight-bold small text-muted mr-1">Filter:</span>
+                    <div style="min-width: 155px;">
+                        <?php echo form_dropdown(
+                            'f',
+                            $filters,
+                            $id_filter,
+                            'id="filter" class="form-control select2"'
+                        ); ?>
+                    </div>
+                    <div id="select-guru" class="d-none" style="min-width: 185px;">
+                        <?php echo form_dropdown(
+                            'guru',
+                            $gurus,
+                            $id_guru,
+                            'id="guru" class="sel form-control select2"'
+                        ); ?>
+                    </div>
+                    <div id="select-mapel" class="d-none" style="min-width: 185px;">
+                        <?php echo form_dropdown(
+                            'mapel',
+                            $mapels,
+                            $id_mapel,
+                            'id="mapel" class="sel form-control select2"'
+                        ); ?>
+                    </div>
+                    <div id="select-level" class="d-none" style="min-width: 135px;">
+                        <?php echo form_dropdown(
+                            'level',
+                            $levels,
+                            $id_level,
+                            'id="level" class="sel form-control select2"'
+                        ); ?>
+                    </div>
                 </div>
-                <div class="col-12 col-md-6">
-                    <?= form_open('', array('id' => 'hapus_semua')) ?>
-                    <table class="table table-borderless table-sm">
-                        <tr>
-                            <td class="align-middle text-right">
-                                <button id="submit-hapus" type="submit" class="btn btn-danger" disabled>
-                                    <i class="far fa-trash-alt"></i> Hapus Terpilih
-                                </button>
-                            </td>
-                            <td class="align-middle text-center" style="width: 30px">
-                                <input style="width: 20px; height: 20px" class="check-all" id="check-all"
-                                       type="checkbox">
-                            </td>
-                        </tr>
-                    </table>
+                <div class="ui-sub-toolbar-group">
+                    <?= form_open('', array('id' => 'hapus_semua', 'class' => 'd-flex align-items-center', 'style' => 'gap: 0.6rem;')) ?>
+                        <button id="submit-hapus" type="submit" class="btn btn-danger btn-sm" disabled>
+                            <i class="far fa-trash-alt"></i> Hapus Terpilih
+                        </button>
+                        <label class="d-inline-flex align-items-center mb-0 small font-weight-bold text-muted" style="gap: 0.35rem; cursor: pointer;">
+                            <input style="width: 18px; height: 18px" class="check-all" id="check-all" type="checkbox">
+                            <span>Semua</span>
+                        </label>
                     <?= form_close() ?>
                 </div>
             </div>
@@ -172,8 +163,9 @@ if (isset($jadwal_ujian)) {
                             </div>
                             <?php foreach ($arrjadwal as $lvl => $sjadwal) : ?>
                                 <div class="card-body" style="display: block;">
-                                    <h6 class="text-bold">Kelas: <?= $lvl ?></h6>
-                                    <table class="table table-bordered w-100">
+                                    <h6 class="text-bold mb-2">Kelas: <?= $lvl ?></h6>
+                                    <div class="table-responsive ui-table-scroll">
+                                    <table class="table table-bordered table-hover w-100">
                                         <thead>
                                         <tr>
                                             <th class="text-center align-middle pt-3 pb-3" style="width: 40px">No.</th>
@@ -215,12 +207,15 @@ if (isset($jadwal_ujian)) {
                                             $sedangdikerjakan = 0;
                                             $terpakai = true;
                                             $bgRandom = 'text-maroon';
+                                            $jadwalPhase = 'upcoming';
                                             if ($jadwal->status == '0') {
                                                 $bgRandom = 'text-gray';
+                                                $jadwalPhase = 'inactive';
                                             } else {
                                                 if ($today < $startDay) {
                                                     //belum dimulai
                                                     $bgRandom = 'text-maroon';
+                                                    $jadwalPhase = 'upcoming';
                                                 } elseif ($today > $endDay) {
                                                     //selesai
                                                     $terpakai = isset($total_siswa[$jadwal->id_jadwal]);
@@ -228,28 +223,30 @@ if (isset($jadwal_ujian)) {
                                                     if ($jadwal->rekap == '1') {
                                                         $bgRandom = $terpakai ? 'text-success' : 'text-yellow';
                                                     }
+                                                    $jadwalPhase = 'done';
                                                 } else {
                                                     //sedang dilaksanakan
                                                     $terpakai = isset($total_siswa[$jadwal->id_jadwal]);
                                                     $bgRandom = $terpakai ? 'text-indigo' : 'text-yellow';
                                                     $sedangdikerjakan = $terpakai ? 1 : 0;
+                                                    $jadwalPhase = 'active';
                                                 }
                                             }
 
                                             $total_seharusnya = ($jadwal->tampil_pg + $jadwal->tampil_kompleks + $jadwal->tampil_jodohkan + $jadwal->tampil_isian + $jadwal->tampil_esai);
                                             $total_soal = $jadwal->total_soal == 0 ? 'Soal belum dibuat' :
                                                 ($jadwal->total_soal < $total_seharusnya ? 'Soal belum selesai' :
-                                                    'Jml. Soal: <b>' . $total_seharusnya . '</b>')
-
+                                                    'Jml. Soal: <b>' . $total_seharusnya . '</b>');
+                                            $rowSearch = strtolower($jadwal->bank_kode . ' ' . $jadwal->nama_mapel . ' ' . strip_tags($kelasbank) . ' ' . $jadwal->kode_jenis);
                                             ?>
-                                            <tr>
+                                            <tr class="js-jadwal-item" data-jadwal-status="<?= $jadwalPhase ?>" data-search="<?= html_escape($rowSearch) ?>">
                                             <?php
                                             if ($currTgl != $jadwal->tgl_mulai) :
                                                 $currTgl = $jadwal->tgl_mulai; ?>
                                                 <td colspan="7"
-                                                    class="align-middle bg-gray-light pl-3 text-bold"><?= singkat_tanggal(date('D, d M Y', strtotime($jadwal->tgl_mulai))) ?></td>
+                                                    class="align-middle pl-3 text-bold" style="background: var(--ui-surface-subtle);"><?= singkat_tanggal(date('D, d M Y', strtotime($jadwal->tgl_mulai))) ?></td>
                                                 </tr>
-                                                <tr>
+                                                <tr class="js-jadwal-item" data-jadwal-status="<?= $jadwalPhase ?>" data-search="<?= html_escape($rowSearch) ?>">
                                             <?php endif; ?>
                                             <td class="text-center align-middle p-0"><?= $nomer ?></td>
                                             <td class="align-middle d-none"><?= singkat_tanggal(date('D, d M Y', strtotime($jadwal->tgl_mulai))) ?></td>
@@ -292,6 +289,7 @@ if (isset($jadwal_ujian)) {
                                             <?php $nomer++; endforeach; ?>
                                         </tbody>
                                     </table>
+                                    </div>
                                 </div>
                             <?php endforeach; ?>
                         </div>
@@ -343,124 +341,85 @@ if (isset($jadwal_ujian)) {
                                             $enableEdit = true;
                                             $sedangdikerjakan = 0;
                                             $terpakai = true;//isset($jadwal->total_siswa) && $jadwal->total_siswa != null;
-                                            $bgRandom = 'bg-gradient-maroon';
+                                            $toneClass = 'tone-danger';
+                                            $jadwalPhase = 'upcoming';
+                                            $phaseBadge = '<span class="badge badge-danger">Belum Mulai</span>';
                                             if ($jadwal->status == '0') {
-                                                $bgRandom = 'bg-gradient-gray';
+                                                $toneClass = 'tone-muted';
+                                                $jadwalPhase = 'inactive';
+                                                $phaseBadge = '<span class="badge badge-secondary">Non Aktif</span>';
                                             } else {
                                                 if ($today < $startDay) {
-                                                    //belum dimulai
-                                                    $bgRandom = 'bg-gradient-maroon';
+                                                    $toneClass = 'tone-danger';
+                                                    $jadwalPhase = 'upcoming';
+                                                    $phaseBadge = '<span class="badge badge-danger">Belum Mulai</span>';
                                                 } elseif ($today > $endDay) {
-                                                    //selesai
                                                     $terpakai = isset($total_siswa[$jadwal->id_jadwal]);
-                                                    $bgRandom = $terpakai ? 'bg-gradient-fuchsia' : 'bg-gradient-yellow';
+                                                    $toneClass = $terpakai ? 'tone-fuchsia' : 'tone-warning';
+                                                    $phaseBadge = $terpakai ? '<span class="badge badge-info">Selesai &bull; Belum Rekap</span>' : '<span class="badge badge-warning">Tidak Digunakan</span>';
                                                     if ($jadwal->rekap == '1') {
-                                                        $bgRandom = $terpakai ? 'bg-gradient-success' : 'bg-gradient-yellow';
+                                                        $toneClass = $terpakai ? 'tone-success' : 'tone-warning';
+                                                        $phaseBadge = $terpakai ? '<span class="badge badge-success">Selesai &bull; Rekap</span>' : '<span class="badge badge-warning">Tidak Digunakan</span>';
                                                     }
-                                                    //$enableEdit = false;
+                                                    $jadwalPhase = 'done';
                                                 } else {
-                                                    //sedang dilaksanakan
                                                     $terpakai = isset($total_siswa[$jadwal->id_jadwal]);
-                                                    $bgRandom = $terpakai ? 'bg-gradient-indigo' : 'bg-gradient-yellow';
+                                                    $toneClass = $terpakai ? 'tone-indigo' : 'tone-warning';
+                                                    $phaseBadge = $terpakai ? '<span class="badge badge-primary">Berlangsung</span>' : '<span class="badge badge-warning">Tidak Digunakan</span>';
                                                     $sedangdikerjakan = $terpakai ? 1 : 0;
+                                                    $jadwalPhase = 'active';
                                                 }
                                             }
 
                                             $total_seharusnya = ($jadwal->tampil_pg + $jadwal->tampil_kompleks + $jadwal->tampil_jodohkan + $jadwal->tampil_isian + $jadwal->tampil_esai);
                                             $total_soal = $jadwal->total_soal == 0 ? 'Soal belum dibuat' :
                                                 ($jadwal->total_soal < $total_seharusnya ? 'Soal belum selesai' :
-                                                    'Jml. Soal: <b>' . $total_seharusnya . '</b>')
+                                                    $total_seharusnya . ' soal');
+                                            $cardSearch = strtolower($jadwal->nama_mapel . ' ' . $jadwal->bank_kode . ' ' . $kelasbank . ' ' . $jadwal->kode_jenis);
                                             ?>
-                                            <div class="col-lg-3 col-md-4 col-sm-6 col-12">
-                                                <!-- small card -->
-                                                <?php
-                                                //$r = array_rand($bgRandom)
-                                                ?>
-                                                <div class="small-box <?= $bgRandom ?>" style="text-align: left">
-                                                    <div class="inner" style="line-height: 1.3">
-                                                        <h6 class="crop-text-1"><b><?= $jadwal->nama_mapel ?></b>
-                                                        </h6>
-                                                        <span><?= $total_soal ?></span>
-                                                        <br>
-                                                        <span class="text-sm">Kelas: </span>
-                                                        <span class="float-right"><b><?= $kelasbank ?></b></span>
+                                            <div class="col-xl-4 col-md-6 col-12 mb-3 js-jadwal-item" data-jadwal-status="<?= $jadwalPhase ?>" data-search="<?= html_escape($cardSearch) ?>">
+                                                <div class="ui-bento-item-card <?= $toneClass ?>">
+                                                    <div class="ui-bento-item-head">
+                                                        <div class="min-width-0">
+                                                            <?= $phaseBadge ?>
+                                                            <h6 class="ui-bento-item-title"><?= $jadwal->nama_mapel ?></h6>
+                                                            <p class="ui-bento-item-sub"><span class="ui-mono"><?= $jadwal->bank_kode ?></span> &bull; <?= $jadwal->kode_jenis ?></p>
+                                                        </div>
+                                                        <label class="mb-0 d-inline-flex align-items-center justify-content-center" style="width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--ui-border-strong); background: var(--ui-surface-subtle); cursor: pointer; flex-shrink: 0;">
+                                                            <input name="checked[]" value="<?= $jadwal->id_jadwal ?>" class="check-jadwal" type="checkbox" style="width: 16px; height: 16px;">
+                                                        </label>
                                                     </div>
-                                                    <div class="icon">
-                                                        <i class="fas fa-book"></i>
-                                                    </div>
-                                                    <div class="list-jadwal-ujian">
-                                                        <div class="d-flex justify-content-between mr-2 ml-2">
-                                                            <span>Jenis</span>
-                                                            <span class="float-right"><b><?= $jadwal->kode_jenis ?></b></span>
-                                                        </div>
-                                                        <div class="d-flex justify-content-between mr-2 ml-2">
-                                                            <span>Kode Soal</span>
-                                                            <span class="float-right"><b><?= $jadwal->bank_kode ?></b></span>
-                                                        </div>
-                                                        <div class="d-flex justify-content-between mr-2 ml-2">
-                                                            <span>Mulai</span>
-                                                            <span class="float-right"><b><?= singkat_tanggal(date('D, d M Y', strtotime($jadwal->tgl_mulai))) ?></b></span>
-                                                        </div>
-                                                        <div class="d-flex justify-content-between mr-2 ml-2">
-                                                            <span>Sampai</span>
-                                                            <span class="float-right"><b><?= singkat_tanggal(date('D, d M Y', strtotime($jadwal->tgl_selesai))) ?></b></span>
-                                                        </div>
-                                                        <div class="d-flex justify-content-between mr-2 ml-2">
-                                                            <span>Durasi</span>
-                                                            <span class="float-right"><b><?= $jadwal->durasi_ujian ?>
-                                                                    menit</b></span>
-                                                        </div>
-                                                        <div class="d-flex justify-content-between mr-2 ml-2">
-                                                            <span>Acak Soal</span>
-                                                            <span class="float-right"><b><?= $jadwal->acak_soal == '1' ? 'Ya' : 'Tidak' ?></b></span>
-                                                        </div>
-                                                        <div class="d-flex justify-content-between mr-2 ml-2">
-                                                            <span>Acak Jawaban</span>
-                                                            <span class="float-right"><b><?= $jadwal->acak_opsi == '1' ? 'Ya' : 'Tidak' ?></b></span>
-                                                        </div>
-                                                        <div class="d-flex justify-content-between mr-2 ml-2">
-                                                            <span>Hasil Tampil</span>
-                                                            <span class="float-right"><b><?= $jadwal->hasil_tampil == '1' ? 'Ya' : 'Tidak' ?></b></span>
-                                                        </div>
-                                                        <div class="d-flex justify-content-between mr-2 ml-2">
-                                                            <span>Gunakan Token</span>
-                                                            <span class="float-right"><b><?= $jadwal->token == '1' ? 'Ya' : 'Tidak' ?></b></span>
-                                                        </div>
-                                                        <div class="d-flex justify-content-between mr-2 ml-2">
-                                                            <span>Reset Login</span>
-                                                            <span class="float-right"><b><?= $jadwal->reset_login == '1' ? 'Ya' : 'Tidak' ?></b></span>
-                                                        </div>
-                                                        <div class="d-flex justify-content-between mr-2 ml-2">
-                                                            <span>Status</span>
-                                                            <span class="float-right"><b><?= ($jadwal->status === '0') ? 'Non Aktif' : 'Aktif' ?></b></span>
-                                                        </div>
-                                                        <div class="d-flex justify-content-between mr-2 ml-2">
-                                                            <span>Sudah Rekap</span>
-                                                            <span class="float-right"><b><?= $jadwal->rekap == '1' ? 'Sudah' : 'Belum' ?></b></span>
-                                                        </div>
-                                                        <div class="d-flex justify-content-between mr-2 ml-2">
-                                                            <span>Mengerjakan</span>
-                                                            <span class="float-right">
-                                                            <b><?= isset($total_siswa[$jadwal->id_jadwal]) ? $total_siswa[$jadwal->id_jadwal] : '0'; ?></b>
-                                                        </span>
+                                                    <div class="ui-bento-item-body">
+                                                        <ul class="ui-bento-meta-list">
+                                                            <li class="ui-bento-meta-row">
+                                                                <span class="ui-bento-meta-key">Kelas</span>
+                                                                <span class="ui-bento-meta-val"><?= $kelasbank ?: '-' ?></span>
+                                                            </li>
+                                                            <li class="ui-bento-meta-row">
+                                                                <span class="ui-bento-meta-key">Jadwal</span>
+                                                                <span class="ui-bento-meta-val"><?= singkat_tanggal(date('d M', strtotime($jadwal->tgl_mulai))) ?> – <?= singkat_tanggal(date('d M Y', strtotime($jadwal->tgl_selesai))) ?></span>
+                                                            </li>
+                                                            <li class="ui-bento-meta-row">
+                                                                <span class="ui-bento-meta-key">Mengerjakan</span>
+                                                                <span class="ui-bento-meta-val ui-mono"><?= isset($total_siswa[$jadwal->id_jadwal]) ? $total_siswa[$jadwal->id_jadwal] : '0'; ?> siswa</span>
+                                                            </li>
+                                                        </ul>
+                                                        <div class="ui-bento-kv-grid">
+                                                            <div class="ui-bento-kv-chip"><span>Durasi</span><b><?= $jadwal->durasi_ujian ?> mnt</b></div>
+                                                            <div class="ui-bento-kv-chip"><span>Soal</span><b><?= $total_soal ?></b></div>
+                                                            <div class="ui-bento-kv-chip"><span>Token</span><b><?= $jadwal->token == '1' ? 'Ya' : 'Tidak' ?></b></div>
+                                                            <div class="ui-bento-kv-chip"><span>Acak</span><b><?= $jadwal->acak_soal == '1' ? 'Ya' : 'Tidak' ?></b></div>
                                                         </div>
                                                     </div>
-                                                    <hr style="margin-top:0; margin-bottom: 0">
-                                                    <div class="small-box-footer p-2">
-                                                        <input name="checked[]" value="<?= $jadwal->id_jadwal ?>"
-                                                               class="check-jadwal float-left" type="checkbox"
-                                                               style="width: 28px;height: 28px">
-                                                        <div class="text-right">
-                                                            <a href="<?= $enableEdit ? base_url('cbtjadwal/add/' . $jadwal->id_jadwal . '?enable=' . $sedangdikerjakan) : '#' ?>"
-                                                               class="btn btn-warning <?= $enableEdit ? '' : 'btn-disabled' ?>">
-                                                                <i class="fas fa-pencil-alt"></i><span class="ml-2"> Edit</span>
-                                                            </a>
-                                                            <button class="btn btn-danger"
-                                                                    onclick="hapus(<?= $jadwal->id_jadwal ?>)">
-                                                                <i class="fas fa-trash"></i><span
-                                                                        class="ml-2"> Hapus</span>
-                                                            </button>
-                                                        </div>
+                                                    <div class="ui-bento-item-foot d-flex align-items-center" style="gap: 0.45rem;">
+                                                        <a href="<?= $enableEdit ? base_url('cbtjadwal/add/' . $jadwal->id_jadwal . '?enable=' . $sedangdikerjakan) : '#' ?>"
+                                                           class="btn btn-warning btn-sm flex-fill <?= $enableEdit ? '' : 'btn-disabled' ?>">
+                                                            <i class="fas fa-pencil-alt"></i> Edit
+                                                        </a>
+                                                        <button type="button" class="btn btn-danger btn-sm flex-fill"
+                                                                onclick="hapus(<?= $jadwal->id_jadwal ?>)">
+                                                            <i class="fas fa-trash"></i> Hapus
+                                                        </button>
                                                     </div>
                                                 </div>
                                             </div>
@@ -869,6 +828,24 @@ if (isset($jadwal_ujian)) {
             $('#modal_rekap').html('<b>' + rekap + '</b>');
             $('#modal_total').html('<b>' + total + '</b>');
         });
+
+        function applyJadwalFilter() {
+            var activeChip = $('#jadwal-status-chips .ui-chip.is-active');
+            var statusFilter = activeChip.length ? activeChip.data('jadwal-filter') : 'all';
+            var q = ($('#jadwal-quick-search').val() || '').trim().toLowerCase();
+            $('.js-jadwal-item').each(function () {
+                var st = $(this).attr('data-jadwal-status') || '';
+                var key = ($(this).attr('data-search') || $(this).text()).toLowerCase();
+                var show = (statusFilter === 'all' || st === statusFilter) && (!q || key.indexOf(q) !== -1);
+                $(this).toggle(show);
+            });
+        }
+        $('#jadwal-status-chips').on('click', '.ui-chip', function () {
+            $('#jadwal-status-chips .ui-chip').removeClass('is-active');
+            $(this).addClass('is-active');
+            applyJadwalFilter();
+        });
+        $('#jadwal-quick-search').on('input', applyJadwalFilter);
     })
 
 </script>

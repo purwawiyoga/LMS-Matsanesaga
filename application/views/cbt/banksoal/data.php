@@ -42,79 +42,61 @@ $allBanksIds = [];
                     </div>
                 </div>
                 <div class="card-body">
-                    <div class="row ml-1">
-                        Kode Warna:
-                        <table class="w-100">
-                            <tr>
-                                <td class="p-1" style="width: 20px"><i class="fas fa-square text-muted"></i></td>
-                                <td class="p-1">Tidak digunakan (bisa dihapus)</td>
-                            </tr>
-                            <tr>
-                                <td class="p-1"><i class="fas fa-square text-yellow"></i></td>
-                                <td class="p-1">Digunakan jadwal</td>
-                            </tr>
-                            <tr>
-                                <td class="p-1"><i class="fas fa-square text-maroon"></i></td>
-                                <td class="p-1">Digunakan siswa</td>
-                            </tr>
-                        </table>
+                    <div class="ui-legend-strip">
+                        <span class="ui-legend-label">Status:</span>
+                        <span class="ui-legend-pill"><span class="ui-legend-dot is-muted"></span> Tidak digunakan (bisa dihapus)</span>
+                        <span class="ui-legend-pill"><span class="ui-legend-dot is-warning"></span> Digunakan jadwal</span>
+                        <span class="ui-legend-pill"><span class="ui-legend-dot is-danger"></span> Digunakan siswa</span>
                     </div>
-                    <hr>
-                    <div class="row" id="row-filter">
-                        <div class="col-12 col-md-6">
-                            <table class="w-100">
-                                <tr>
-                                    <td class="pr-2 text-bold">Filter:</td>
-                                    <td>
-                                        <?php echo form_dropdown(
-                                            'f',
-                                            $filters,
-                                            $id_filter,
-                                            'id="filter" class="form-control select2"'
-                                        ); ?>
-                                    </td>
-                                    <td id="select-guru" class="d-none">
-                                        <?php echo form_dropdown(
-                                            'guru',
-                                            $gurus,
-                                            $id_guru,
-                                            'id="guru" class="sel form-control select2"'
-                                        ); ?>
-                                    </td>
-                                    <td id="select-mapel" class="d-none">
-                                        <?php echo form_dropdown(
-                                            'mapel',
-                                            $mapels,
-                                            $id_mapel,
-                                            'id="mapel" class="sel form-control select2"'
-                                        ); ?>
-                                    </td>
-                                    <td id="select-level" class="d-none">
-                                        <?php echo form_dropdown(
-                                            'level',
-                                            $levels,
-                                            $id_level,
-                                            'id="level" class="sel form-control select2"'
-                                        ); ?>
-                                    </td>
-                                </tr>
-                            </table>
+                    <div class="ui-sub-toolbar" id="row-filter">
+                        <div class="ui-sub-toolbar-group" style="flex: 1 1 320px;">
+                            <span class="font-weight-bold small text-muted mr-1">Filter:</span>
+                            <div style="min-width: 150px;">
+                                <?php echo form_dropdown(
+                                    'f',
+                                    $filters,
+                                    $id_filter,
+                                    'id="filter" class="form-control select2"'
+                                ); ?>
+                            </div>
+                            <div id="select-guru" class="d-none" style="min-width: 180px;">
+                                <?php echo form_dropdown(
+                                    'guru',
+                                    $gurus,
+                                    $id_guru,
+                                    'id="guru" class="sel form-control select2"'
+                                ); ?>
+                            </div>
+                            <div id="select-mapel" class="d-none" style="min-width: 180px;">
+                                <?php echo form_dropdown(
+                                    'mapel',
+                                    $mapels,
+                                    $id_mapel,
+                                    'id="mapel" class="sel form-control select2"'
+                                ); ?>
+                            </div>
+                            <div id="select-level" class="d-none" style="min-width: 130px;">
+                                <?php echo form_dropdown(
+                                    'level',
+                                    $levels,
+                                    $id_level,
+                                    'id="level" class="sel form-control select2"'
+                                ); ?>
+                            </div>
+                            <div class="ui-search-wrap">
+                                <i class="fas fa-search ui-search-icon"></i>
+                                <input type="search" id="bank-quick-search" class="form-control form-control-sm" placeholder="Cari kode / mapel / guru...">
+                            </div>
                         </div>
-                        <div class="col-12 col-md-6">
-                            <?= form_open('', array('id' => 'hapus_semua')) ?>
-                            <table class="table table-borderless table-sm">
-                                <tr>
-                                    <td class="align-middle text-right">
-                                        <button id="submit-hapus" type="submit" class="btn btn-danger" disabled>
-                                            <i class="far fa-trash-alt"></i> Hapus terpilih
-                                        </button>
-                                    </td>
-                                    <td class="align-middle text-center" style="width: 30px">
-                                        <input style="width: 20px; height: 20px" class="check-all" id="check-all"
-                                               type="checkbox">
-                                    </td>
-                                </tr>
-                            </table>
+                        <div class="ui-sub-toolbar-group">
+                            <?= form_open('', array('id' => 'hapus_semua', 'class' => 'd-flex align-items-center', 'style' => 'gap: 0.6rem;')) ?>
+                                <button id="submit-hapus" type="submit" class="btn btn-danger btn-sm" disabled>
+                                    <i class="far fa-trash-alt"></i> Hapus terpilih
+                                </button>
+                                <label class="d-inline-flex align-items-center mb-0 small font-weight-bold text-muted" style="gap: 0.35rem; cursor: pointer;">
+                                    <input style="width: 18px; height: 18px" class="check-all" id="check-all" type="checkbox">
+                                    <span>Semua</span>
+                                </label>
                             <?= form_close() ?>
                         </div>
                     </div>
@@ -122,7 +104,8 @@ $allBanksIds = [];
                         <?php
                         if ($mode == '1') :
                             if (isset($banks[$tp_active->id_tp]) && isset($banks[$tp_active->id_tp][$smt_active->id_smt]) && count($banks[$tp_active->id_tp][$smt_active->id_smt]) > 0) :?>
-                                <table class="w-100 table table-striped table-bordered">
+                                <div class="col-12 p-0 table-responsive ui-table-scroll">
+                                <table class="w-100 table table-striped table-bordered table-hover">
                                     <thead>
                                     <tr>
                                         <th class="text-center align-middle p-0">No.</th>
@@ -217,9 +200,10 @@ $allBanksIds = [];
                                     endforeach; ?>
                                     </tbody>
                                 </table>
+                                </div>
                             <?php elseif (isset($banks[0]) && isset($banks[0][0]) && count($banks[0][0]) > 0) : ?>
-                                <table class="w-100 table table-striped table-bordered"
-                                       style="height: 300px">
+                                <div class="col-12 p-0 table-responsive ui-table-scroll">
+                                <table class="w-100 table table-striped table-bordered table-hover">
                                     <thead>
                                     <tr>
                                         <th class="text-center align-middle p-0" style="width: 50px"></th>
@@ -316,6 +300,7 @@ $allBanksIds = [];
                                     endforeach; ?>
                                     </tbody>
                                 </table>
+                                </div>
                             <?php else: ?>
                                 <div class="col-12 p-0">
                                     <?php
@@ -341,228 +326,204 @@ $allBanksIds = [];
                             if (isset($banks[$tp_active->id_tp]) && isset($banks[$tp_active->id_tp][$smt_active->id_smt]) && count($banks[$tp_active->id_tp][$smt_active->id_smt]) > 0) :
                                 foreach ($banks[$tp_active->id_tp][$smt_active->id_smt] as $bank) :
                                     $terpakai = true;
-                                    $bgRandom = 'bg-gradient-maroon';
+                                    $toneClass = 'tone-danger';
+                                    $statusLabel = 'Digunakan Siswa';
+                                    $statusBadge = 'badge-danger';
                                     $disable_edit = 'btn-disabled';
                                     if ($bank->digunakan == '0') {
-                                        $bgRandom = 'bg-gradient-gray';
+                                        $toneClass = 'tone-muted';
+                                        $statusLabel = 'Belum Digunakan';
+                                        $statusBadge = 'badge-secondary';
                                         $disable_edit = '';
                                     } else {
                                         $terpakai = isset($total_siswa[$bank->id_bank]);
-                                        $bgRandom = $terpakai ? 'bg-gradient-maroon' : 'bg-gradient-yellow';
+                                        $toneClass = $terpakai ? 'tone-danger' : 'tone-warning';
+                                        $statusLabel = $terpakai ? 'Digunakan Siswa' : 'Dijadwalkan';
+                                        $statusBadge = $terpakai ? 'badge-danger' : 'badge-warning';
                                         $disable_edit = $terpakai ? 'btn-disabled' : $disable_edit;
                                     }
+                                    $jk = json_decode(json_encode($bank->bank_kelas));
+                                    $jumlahKelas = json_decode(json_encode(unserialize($jk ?? '')));
+                                    $kelasbankArr = [];
+                                    foreach ((array)$jumlahKelas as $j) {
+                                        foreach ($kelas as $k) {
+                                            if ((isset($j->kelas_id) && isset($k->id_kelas)) && $j->kelas_id === $k->id_kelas) {
+                                                $kelasbankArr[] = $k->nama_kelas;
+                                            }
+                                        }
+                                    }
+                                    $kelasbank = implode(', ', $kelasbankArr);
+                                    $totalTarget = (int)$bank->tampil_pg + (int)$bank->tampil_kompleks + (int)$bank->tampil_jodohkan + (int)$bank->tampil_isian + (int)$bank->tampil_esai;
+                                    $searchKey = strtolower($bank->bank_kode . ' ' . $bank->nama_mapel . ' ' . $bank->nama_guru . ' ' . $kelasbank);
                                     ?>
-                                    <div class="col-md-6 col-lg-4">
-                                        <div class="card border mb-4">
-                                            <div class="card-header border-bottom-0 <?= $bgRandom ?>">
-                                                <h3 class="card-title mt-1"><b><?= $bank->bank_kode ?></b></h3>
-                                                <div class="card-tools">
-
-                                        <span data-toggle="tooltip" title="Edit Bank Soal">
-                                                    <a href="<?= $disable_edit == ''
-                                                        ? base_url('cbtbanksoal/editBank?id_bank='
-                                                            . $bank->id_bank . '&id_guru='
-                                                            . $bank->id_guru) : 'javascript:void(0)' ?>"
-                                                       class="btn btn-default mr-1 <?= $disable_edit ?>"
-                                                       style="<?= $disable_edit == '' ? '' : 'cursor: not-allowed' ?>">
-                                                       <i class="fa fa-pencil-alt"></i></a>
-                                                </span>
-                                                    <button class="btn btn-default">
-                                                        <input name="checked[]" value="<?= $bank->id_bank ?>"
-                                                               class="check-bank float-left" type="checkbox"
-                                                               style="width: 20px;height: 20px">
-                                                    </button>
+                                    <div class="col-md-6 col-xl-4 mb-3 js-bank-item" data-search="<?= html_escape($searchKey) ?>">
+                                        <div class="ui-bento-item-card <?= $toneClass ?>">
+                                            <div class="ui-bento-item-head">
+                                                <div class="min-width-0">
+                                                    <span class="badge <?= $statusBadge ?> mb-1"><?= $statusLabel ?></span>
+                                                    <h3 class="ui-bento-item-title ui-mono"><?= $bank->bank_kode ?></h3>
+                                                    <p class="ui-bento-item-sub"><?= $bank->nama_mapel ?></p>
+                                                </div>
+                                                <div class="d-flex align-items-center" style="gap: 0.4rem;">
+                                                    <span data-toggle="tooltip" title="Edit Bank Soal">
+                                                        <a href="<?= $disable_edit == ''
+                                                            ? base_url('cbtbanksoal/editBank?id_bank='
+                                                                . $bank->id_bank . '&id_guru='
+                                                                . $bank->id_guru) : 'javascript:void(0)' ?>"
+                                                           class="btn btn-default btn-sm <?= $disable_edit ?>"
+                                                           style="<?= $disable_edit == '' ? '' : 'cursor: not-allowed' ?>">
+                                                            <i class="fa fa-pencil-alt"></i>
+                                                        </a>
+                                                    </span>
+                                                    <label class="mb-0 d-inline-flex align-items-center justify-content-center" style="width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--ui-border-strong); background: var(--ui-surface-subtle); cursor: pointer;">
+                                                        <input name="checked[]" value="<?= $bank->id_bank ?>" class="check-bank" type="checkbox" style="width: 16px; height: 16px;">
+                                                    </label>
                                                 </div>
                                             </div>
-                                            <div class="card-body pt-0">
-                                                <?php
-                                                $jk = json_decode(json_encode($bank->bank_kelas));
-                                                $jumlahKelas = json_decode(json_encode(unserialize($jk ?? '')));
-                                                $jks = [];
-
-                                                $kelasbank = '';
-                                                $no = 1;
-                                                foreach ($jumlahKelas as $j) {
-                                                    foreach ($kelas as $k) {
-                                                        if ((isset($j->kelas_id) && isset($k->id_kelas)) && $j->kelas_id === $k->id_kelas) {
-                                                            if ($no > 1) {
-                                                                $kelasbank .= ', ';
-                                                            }
-                                                            $kelasbank .= $k->nama_kelas;
-                                                            $no++;
-                                                        }
-                                                    }
-                                                }
-                                                ?>
-                                                <ul class="list-group list-group-unbordered">
-                                                    <li class="list-group-item p-1"> Guru
-                                                        <span class="float-right"><b><?= $bank->nama_guru ?></b></span>
+                                            <div class="ui-bento-item-body">
+                                                <ul class="ui-bento-meta-list">
+                                                    <li class="ui-bento-meta-row">
+                                                        <span class="ui-bento-meta-key">Guru</span>
+                                                        <span class="ui-bento-meta-val"><?= $bank->nama_guru ?></span>
                                                     </li>
-                                                    <li class="list-group-item p-1"> Mapel
-                                                        <span class="float-right"><b><?= $bank->bank_kode ?></b></span>
+                                                    <li class="ui-bento-meta-row">
+                                                        <span class="ui-bento-meta-key">Kelas</span>
+                                                        <span class="ui-bento-meta-val"><?= $kelasbank ?: '-' ?></span>
                                                     </li>
-                                                    <li class="list-group-item p-1"> Kelas
-                                                        <span class="float-right"><b><?= $kelasbank ?></b></span>
+                                                    <li class="ui-bento-meta-row">
+                                                        <span class="ui-bento-meta-key">Dibuat</span>
+                                                        <span class="ui-bento-meta-val"><?= singkat_tanggal(date('d M Y - H:i', strtotime($bank->date))) ?></span>
                                                     </li>
-                                                    <li class="list-group-item p-1"> Jumlah Soal
-                                                        <span class="float-right">
-											<b><?= $bank->total_soal == 0 ? 'Belum dibuat' : ($bank->total_soal < ($bank->tampil_pg + $bank->tampil_esai) ? 'Belum selesai' : $bank->tampil_pg + $bank->tampil_kompleks + $bank->tampil_jodohkan + $bank->tampil_isian + $bank->tampil_esai) ?></b>
-										</span>
-                                                    </li>
-                                                    <li class="list-group-item p-1"> Dibuat
-                                                        <span class="float-right"><b><?= singkat_tanggal(date('d M Y - H:i', strtotime($bank->date))) ?></b></span>
-                                                    </li>
-                                                    <li class="list-group-item p-1"> Status
-                                                        <span class="float-right">
-											<b><?= ($bank->status === '0') ? 'Non Aktif' : 'Aktif' ?></b>
-										</span>
+                                                    <li class="ui-bento-meta-row">
+                                                        <span class="ui-bento-meta-key">Status Bank</span>
+                                                        <span class="badge <?= $bank->status === '0' ? 'badge-secondary' : 'badge-success' ?>"><?= ($bank->status === '0') ? 'Non Aktif' : 'Aktif' ?></span>
                                                     </li>
                                                 </ul>
+                                                <div class="ui-bento-kv-grid">
+                                                    <div class="ui-bento-kv-chip"><span>PG</span><b><?= (int)$bank->tampil_pg ?></b></div>
+                                                    <div class="ui-bento-kv-chip"><span>PGK</span><b><?= (int)$bank->tampil_kompleks ?></b></div>
+                                                    <div class="ui-bento-kv-chip"><span>Jodoh/Isian</span><b><?= (int)$bank->tampil_jodohkan + (int)$bank->tampil_isian ?></b></div>
+                                                    <div class="ui-bento-kv-chip"><span>Essai</span><b><?= (int)$bank->tampil_esai ?></b></div>
+                                                </div>
+                                                <div class="mt-2 small font-weight-bold text-center" style="color: <?= $bank->total_soal == 0 ? 'var(--ui-danger)' : ($bank->total_soal < $totalTarget ? 'var(--ui-warning)' : 'var(--ui-success)') ?>;">
+                                                    <?= $bank->total_soal == 0 ? 'Soal belum dibuat' : ($bank->total_soal < ($bank->tampil_pg + $bank->tampil_esai) ? 'Belum selesai (' . $bank->total_soal . '/' . $totalTarget . ')' : 'Siap pakai (' . $totalTarget . ' soal)') ?>
+                                                </div>
                                             </div>
-                                            <div class="card-footer">
-                                                <div class="row mb-2">
-                                        <span class="col-6 text-left" data-toggle="tooltip" title="Buat Soal">
+                                            <div class="ui-bento-item-foot">
+                                                <div class="d-flex flex-wrap" style="gap: 0.45rem;">
                                                     <button data-total="<?= $bank->total_soal ?>"
                                                             data-id="<?= $bank->id_bank ?>" onclick="importSoal(this)"
                                                             type="button" <?= $disable_edit == '' ? '' : 'disabled' ?>
-                                                            class="btn btn-warning <?= $disable_edit ?>">
-                                                        <i class="fas fa-upload"></i> Import Soal</button>
-										</span>
-
-                                                    <span class="col-6 text-right" data-toggle="tooltip"
-                                                          title="Buat Soal">
-                                        <a href="<?= base_url('cbtbanksoal/detail/' . $bank->id_bank) ?>"
-                                           type="button" class="btn btn-success">
-                                            <?php if ($bank->total_soal == 0) : ?>
-                                                <i class="fas fa-plus"></i> Buat Soal
-                                            <?php else: ?>
-                                                <i class="fas fa-eye"></i> Detail Soal
-                                            <?php endif; ?>
-                                        </a>
-                                    </span>
-                                                </div>
-                                                <div class="row">
-                                                    <button data-id="<?= $bank->id_bank ?>"
-                                                            data-mapel="<?= $bank->nama_mapel ?>"
-                                                            data-level="<?= $bank->bank_level ?>"
-                                                            data-essai="<?= $bank->tampil_esai ?>"
-                                                            onclick="getSoal(this)" type="button"
-                                                            class="btn btn-default w-100">
-                                                        <i class="fas fa-download mr-1"></i> Download Soal Untuk
-                                                        Siswa<br>
-                                                        <small><i>untuk keperluan ujian kertas</i></small>
+                                                            class="btn btn-warning btn-sm flex-fill <?= $disable_edit ?>">
+                                                        <i class="fas fa-upload"></i> Import
                                                     </button>
+                                                    <a href="<?= base_url('cbtbanksoal/detail/' . $bank->id_bank) ?>"
+                                                       class="btn btn-success btn-sm flex-fill">
+                                                        <?php if ($bank->total_soal == 0) : ?>
+                                                            <i class="fas fa-plus"></i> Buat Soal
+                                                        <?php else: ?>
+                                                            <i class="fas fa-eye"></i> Detail
+                                                        <?php endif; ?>
+                                                    </a>
                                                 </div>
+                                                <button data-id="<?= $bank->id_bank ?>"
+                                                        data-mapel="<?= $bank->nama_mapel ?>"
+                                                        data-level="<?= $bank->bank_level ?>"
+                                                        data-essai="<?= $bank->tampil_esai ?>"
+                                                        onclick="getSoal(this)" type="button"
+                                                        class="btn btn-default btn-sm btn-block mt-2">
+                                                    <i class="fas fa-download"></i> Download Soal (Cetak/Word)
+                                                </button>
                                             </div>
                                         </div>
                                     </div>
                                 <?php endforeach;
                             elseif (isset($banks[0]) && isset($banks[0][0]) && count($banks[0][0]) > 0) :
-                                foreach ($banks[0][0] as $bank) :?>
-                                    <div class="col-md-6 col-lg-4">
-                                        <div class="card border mb-4">
-                                            <div class="card-header border-bottom-0 bg-gradient-blue">
-                                                <h3 class="card-title mt-1"><b><?= $bank->bank_kode ?></b></h3>
-                                                <div class="card-tools">
-                                                <span data-toggle="tooltip" title="Edit Bank Soal">
-                                                    <a type="button"
-                                                       href="<?= base_url('cbtbanksoal/editBank?id_bank=' . $bank->id_bank . '&id_guru=' . $bank->id_guru) ?>"
-                                                       class="btn btn-warning btn-sm mr-1"><i
-                                                                class="fa fa-pencil-alt"></i></a>
-                                                </span>
-                                                    <button class="btn btn-danger">
-                                                        <input name="checked[]" value="<?= $bank->id_bank ?>"
-                                                               class="check-bank float-left" type="checkbox"
-                                                               style="width: 20px;height: 20px">
-                                                    </button>
-                                                    <!--
-                                                <button onclick="hapus(<?= $bank->id_bank ?>)" type="button"
-                                                        class="btn-sm btn btn-danger" data-toggle="tooltip"
-                                                        title="Hapus Bank Soal">
-                                                    <i class="far fa-trash-alt"></i>
-                                                </button>
-                                                -->
+                                foreach ($banks[0][0] as $bank) :
+                                    $jk = json_decode(json_encode($bank->bank_kelas));
+                                    $jumlahKelas = json_decode(json_encode(unserialize($jk ?? '')));
+                                    $kelasbankArr = [];
+                                    foreach ((array)$jumlahKelas as $j) {
+                                        foreach ($kelas as $k) {
+                                            if ((isset($j->kelas_id) && isset($k->id_kelas)) && $j->kelas_id === $k->id_kelas) {
+                                                $kelasbankArr[] = $k->nama_kelas;
+                                            }
+                                        }
+                                    }
+                                    $kelasbank = implode(', ', $kelasbankArr);
+                                    $totalTarget = (int)$bank->tampil_pg + (int)$bank->tampil_kompleks + (int)$bank->tampil_jodohkan + (int)$bank->tampil_isian + (int)$bank->tampil_esai;
+                                    $searchKey = strtolower($bank->bank_kode . ' ' . $bank->nama_mapel . ' ' . $bank->nama_guru . ' ' . $kelasbank);
+                                    ?>
+                                    <div class="col-md-6 col-xl-4 mb-3 js-bank-item" data-search="<?= html_escape($searchKey) ?>">
+                                        <div class="ui-bento-item-card tone-primary">
+                                            <div class="ui-bento-item-head">
+                                                <div class="min-width-0">
+                                                    <span class="badge badge-primary mb-1">Arsip / Umum</span>
+                                                    <h3 class="ui-bento-item-title ui-mono"><?= $bank->bank_kode ?></h3>
+                                                    <p class="ui-bento-item-sub"><?= $bank->nama_mapel ?></p>
+                                                </div>
+                                                <div class="d-flex align-items-center" style="gap: 0.4rem;">
+                                                    <span data-toggle="tooltip" title="Edit Bank Soal">
+                                                        <a type="button"
+                                                           href="<?= base_url('cbtbanksoal/editBank?id_bank=' . $bank->id_bank . '&id_guru=' . $bank->id_guru) ?>"
+                                                           class="btn btn-warning btn-sm"><i class="fa fa-pencil-alt"></i></a>
+                                                    </span>
+                                                    <label class="mb-0 d-inline-flex align-items-center justify-content-center" style="width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--ui-border-strong); background: var(--ui-surface-subtle); cursor: pointer;">
+                                                        <input name="checked[]" value="<?= $bank->id_bank ?>" class="check-bank" type="checkbox" style="width: 16px; height: 16px;">
+                                                    </label>
                                                 </div>
                                             </div>
-                                            <div class="card-body pt-0">
-                                                <?php
-                                                $jk = json_decode(json_encode($bank->bank_kelas));
-                                                $jumlahKelas = json_decode(json_encode(unserialize($jk ?? '')));
-                                                $jks = [];
-
-                                                $kelasbank = '';
-                                                $no = 1;
-                                                foreach ($jumlahKelas as $j) {
-                                                    foreach ($kelas as $k) {
-                                                        if ((isset($j->kelas_id) && isset($k->id_kelas)) && $j->kelas_id === $k->id_kelas) {
-                                                            if ($no > 1) {
-                                                                $kelasbank .= ', ';
-                                                            }
-                                                            $kelasbank .= $k->nama_kelas;
-                                                            $no++;
-                                                        }
-                                                    }
-                                                }
-                                                ?>
-                                                <ul class="list-group list-group-unbordered">
-                                                    <li class="list-group-item p-1"> Guru
-                                                        <span class="float-right"><b><?= $bank->nama_guru ?></b></span>
+                                            <div class="ui-bento-item-body">
+                                                <ul class="ui-bento-meta-list">
+                                                    <li class="ui-bento-meta-row">
+                                                        <span class="ui-bento-meta-key">Guru</span>
+                                                        <span class="ui-bento-meta-val"><?= $bank->nama_guru ?></span>
                                                     </li>
-                                                    <li class="list-group-item p-1"> Mapel
-                                                        <span class="float-right"><b><?= $bank->kode ?></b></span>
+                                                    <li class="ui-bento-meta-row">
+                                                        <span class="ui-bento-meta-key">Mapel</span>
+                                                        <span class="ui-bento-meta-val"><?= $bank->kode ?></span>
                                                     </li>
-                                                    <li class="list-group-item p-1"> Kelas
-                                                        <span class="float-right"><b><?= $kelasbank ?></b></span>
+                                                    <li class="ui-bento-meta-row">
+                                                        <span class="ui-bento-meta-key">Kelas</span>
+                                                        <span class="ui-bento-meta-val"><?= $kelasbank ?: '-' ?></span>
                                                     </li>
-                                                    <li class="list-group-item p-1"> Jumlah Soal
-                                                        <span class="float-right">
-											<b><?= $bank->total_soal == 0 ? 'Belum dibuat' : ($bank->total_soal < ($bank->tampil_pg + $bank->tampil_esai) ? 'Belum selesai' : $bank->tampil_pg + $bank->tampil_kompleks + $bank->tampil_jodohkan + $bank->tampil_isian + $bank->tampil_esai) ?></b>
-										</span>
+                                                    <li class="ui-bento-meta-row">
+                                                        <span class="ui-bento-meta-key">Dibuat</span>
+                                                        <span class="ui-bento-meta-val"><?= singkat_tanggal(date('d M Y - H:i', strtotime($bank->date))) ?></span>
                                                     </li>
-                                                    <li class="list-group-item p-1"> Dibuat
-                                                        <span class="float-right"><b><?= singkat_tanggal(date('d M Y - H:i', strtotime($bank->date))) ?></b></span>
-                                                    </li>
-                                                    <li class="list-group-item p-1"> Status
-                                                        <span class="float-right">
-											<b><?= ($bank->status === '0') ? 'Non Aktif' : 'Aktif' ?></b>
-										</span>
+                                                    <li class="ui-bento-meta-row">
+                                                        <span class="ui-bento-meta-key">Status Bank</span>
+                                                        <span class="badge <?= $bank->status === '0' ? 'badge-secondary' : 'badge-success' ?>"><?= ($bank->status === '0') ? 'Non Aktif' : 'Aktif' ?></span>
                                                     </li>
                                                 </ul>
+                                                <div class="mt-2 small font-weight-bold text-center text-muted">
+                                                    <?= $bank->total_soal == 0 ? 'Belum dibuat' : ($bank->total_soal < ($bank->tampil_pg + $bank->tampil_esai) ? 'Belum selesai' : 'Siap pakai (' . $totalTarget . ' soal)') ?>
+                                                </div>
                                             </div>
-                                            <div class="card-footer">
-                                                <div class="row mb-2">
-                                        <span class="col-6 text-left" data-toggle="tooltip" title="Buat Soal">
-											<a href="javascript:void(0)" data-total="<?= $bank->total_soal ?>"
-                                               data-id="<?= $bank->id_bank ?>" onclick="importSoal(this)"
-                                               type="button" class="btn btn-warning">
-												<i class="fas fa-upload"></i> Import Soal
-											</a>
-										</span>
-
-                                                    <span class="col-6 text-right" data-toggle="tooltip"
-                                                          title="Buat Soal">
-                                        <a href="<?= base_url('cbtbanksoal/detail/' . $bank->id_bank) ?>"
-                                           type="button" class="btn btn-success">
-                                            <?php if ($bank->total_soal == 0) : ?>
-                                                <i class="fas fa-plus"></i> Buat Soal
-                                            <?php else: ?>
-                                                <i class="fas fa-eye"></i> Detail Soal
-                                            <?php endif; ?>
-                                        </a>
-                                    </span>
+                                            <div class="ui-bento-item-foot">
+                                                <div class="d-flex flex-wrap" style="gap: 0.45rem;">
+                                                    <a href="javascript:void(0)" data-total="<?= $bank->total_soal ?>"
+                                                       data-id="<?= $bank->id_bank ?>" onclick="importSoal(this)"
+                                                       class="btn btn-warning btn-sm flex-fill">
+                                                        <i class="fas fa-upload"></i> Import
+                                                    </a>
+                                                    <a href="<?= base_url('cbtbanksoal/detail/' . $bank->id_bank) ?>"
+                                                       class="btn btn-success btn-sm flex-fill">
+                                                        <?php if ($bank->total_soal == 0) : ?>
+                                                            <i class="fas fa-plus"></i> Buat Soal
+                                                        <?php else: ?>
+                                                            <i class="fas fa-eye"></i> Detail
+                                                        <?php endif; ?>
+                                                    </a>
                                                 </div>
-                                                <div class="row">
-                                                    <button data-id="<?= $bank->id_bank ?>"
-                                                            data-mapel="<?= $bank->nama_mapel ?>"
-                                                            data-level="<?= $bank->bank_level ?>"
-                                                            data-essai="<?= $bank->tampil_esai ?>"
-                                                            onclick="getSoal(this)" type="button"
-                                                            class="btn btn-primary w-100">
-                                                        <i class="fas fa-download mr-1"></i> Download Soal Untuk
-                                                        Siswa<br>
-                                                        <small><i>untuk keperluan ujian kertas</i></small>
-                                                    </button>
-                                                </div>
+                                                <button data-id="<?= $bank->id_bank ?>"
+                                                        data-mapel="<?= $bank->nama_mapel ?>"
+                                                        data-level="<?= $bank->bank_level ?>"
+                                                        data-essai="<?= $bank->tampil_esai ?>"
+                                                        onclick="getSoal(this)" type="button"
+                                                        class="btn btn-primary btn-sm btn-block mt-2">
+                                                    <i class="fas fa-download"></i> Download Soal (Cetak/Word)
+                                                </button>
                                             </div>
                                         </div>
                                     </div>
@@ -1294,5 +1255,21 @@ $allBanksIds = [];
             }
         });
     }
+
+    $(document).ready(function () {
+        $('#bank-quick-search').on('input', function () {
+            var q = ($(this).val() || '').trim().toLowerCase();
+            if ($('.js-bank-item').length) {
+                $('.js-bank-item').each(function () {
+                    var key = ($(this).attr('data-search') || $(this).text()).toLowerCase();
+                    $(this).toggle(!q || key.indexOf(q) !== -1);
+                });
+            } else {
+                $('#konten tbody tr').each(function () {
+                    $(this).toggle(!q || $(this).text().toLowerCase().indexOf(q) !== -1);
+                });
+            }
+        });
+    });
 
 </script>

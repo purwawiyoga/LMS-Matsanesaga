@@ -65,43 +65,52 @@ foreach ($materi as $k => $m) {
                     </div>
                 </div>
                 <div class="card-body">
-                    <div class="alert alert-default-info align-content-center" role="alert">
-                        Untuk mengcopy <?= $subjudul ?> dari tahun atau semester sebelumnya <b>ke
-                            TP <?= $tp_active->tahun ?>
-                            SMT <?= $smt_active->nama_smt ?></b>,
-                        <ul>
-                            <?php if ($this->ion_auth->is_admin()) : ?>
-                                <li>
-                                    Pilih Nama Guru
-                                </li>
-                            <?php endif; ?>
-                            <li>
-                                Klik <b><i class="fa fa-copy"></i> Copy <?= $subjudul ?></b>
-                            </li>
-                            <li>
-                                Klik Aksi <b>Copy</b> untuk <?= $subjudul ?> yang akan dicopy
-                            </li>
-                        </ul>
-                    </div>
-                    <div class="row">
-                        <?php
-                        $dnone = $this->ion_auth->is_admin() ? '' : 'd-none';
-                        $left = $this->ion_auth->is_admin() ? 'text-right' : 'text-left';
-                        $btnNone = count($curr_materi) > 0 ? '' : 'd-none';
-                        ?>
-                        <div class="col-md-6 mb-4 <?= $dnone ?>">
-                            <label>Pilih Guru</label>
-                            <?php echo form_dropdown(
-                                'guru',
-                                $gurus,
-                                $id_guru,
-                                'id="guru" class="select2 form-control" required'
-                            ); ?>
+                    <div class="mb-3">
+                        <button class="ui-help-toggle" type="button" data-toggle="collapse" data-target="#materiHelpCollapse" aria-expanded="false" aria-controls="materiHelpCollapse">
+                            <i class="fas fa-info-circle"></i> Cara Copy dari TP / Semester Sebelumnya
+                        </button>
+                        <div class="collapse mt-2" id="materiHelpCollapse">
+                            <div class="alert alert-default-info small mb-0" role="alert">
+                                Untuk mengcopy <?= $subjudul ?> dari tahun atau semester sebelumnya <b>ke
+                                    TP <?= $tp_active->tahun ?>
+                                    SMT <?= $smt_active->nama_smt ?></b>:
+                                <ul class="pl-3 mb-0 mt-1">
+                                    <?php if ($this->ion_auth->is_admin()) : ?>
+                                        <li>Pilih Nama Guru</li>
+                                    <?php endif; ?>
+                                    <li>Klik <b><i class="fa fa-copy"></i> Copy <?= $subjudul ?></b></li>
+                                    <li>Klik Aksi <b>Copy</b> pada <?= $subjudul ?> yang diinginkan</li>
+                                </ul>
+                            </div>
                         </div>
-                        <div class="col-6 <?= $left ?> <?= $btnNone ?>">
+                    </div>
+                    <?php
+                    $dnone = $this->ion_auth->is_admin() ? '' : 'd-none';
+                    $btnNone = count($curr_materi) > 0 ? '' : 'd-none';
+                    ?>
+                    <div class="ui-sub-toolbar">
+                        <div class="ui-sub-toolbar-group" style="flex: 1 1 320px;">
+                            <div class="<?= $dnone ?>" style="min-width: 210px;">
+                                <?php echo form_dropdown(
+                                    'guru',
+                                    $gurus,
+                                    $id_guru,
+                                    'id="guru" class="select2 form-control" required'
+                                ); ?>
+                            </div>
+                            <div class="d-flex flex-wrap align-items-center" id="materi-status-chips" style="gap: 0.35rem;">
+                                <button type="button" class="ui-chip is-active" data-materi-filter="all">Semua</button>
+                                <button type="button" class="ui-chip" data-materi-filter="aktif">Aktif</button>
+                                <button type="button" class="ui-chip" data-materi-filter="nonaktif">Non Aktif</button>
+                            </div>
+                            <div class="ui-search-wrap">
+                                <i class="fas fa-search ui-search-icon"></i>
+                                <input type="search" id="materi-quick-search" class="form-control form-control-sm" placeholder="Cari judul / kode / mapel...">
+                            </div>
+                        </div>
+                        <div class="ui-sub-toolbar-group <?= $btnNone ?>">
                             <button type="button" id="delete-all" data-count="<?= count($curr_materi) ?>"
-                                    class="btn btn-sm btn-danger mb-3"><i class="fa fa-trash"></i> Hapus
-                                Semua <?= $subjudul ?>
+                                    class="btn btn-sm btn-danger"><i class="fa fa-trash"></i> Hapus Semua <?= $subjudul ?>
                             </button>
                         </div>
                     </div>
@@ -109,30 +118,35 @@ foreach ($materi as $k => $m) {
                         <?php
                         $arrIds = [];
                         if (count($curr_materi) > 0) :?>
-                            <div class="col-12 table-responsive">
-                                <table class="w-100 table table-bordered">
-                                    <tr class="alert alert-success">
+                            <div class="col-12 table-responsive ui-table-scroll">
+                                <table class="w-100 table table-bordered table-hover" id="table-materi-list">
+                                    <thead>
+                                    <tr>
                                         <th rowspan="2" class="text-center align-middle">No.</th>
                                         <th rowspan="2" class="text-center align-middle">Guru<br>Mapel</th>
                                         <th colspan="3" class="text-center align-middle"><?= $subjudul ?></th>
                                         <th rowspan="2" class="text-center align-middle" style="width: 200px">Tanggal
                                         </th>
                                         <th rowspan="2" class="text-center align-middle">Status</th>
-                                        <th rowspan="2" class="text-center align-middle" style="width: 100px">Aksi</th>
+                                        <th rowspan="2" class="text-center align-middle" style="width: 110px">Aksi</th>
                                     </tr>
-                                    <tr class="alert alert-success">
+                                    <tr>
                                         <th class="text-center align-middle">Kode</th>
                                         <th class="text-center align-middle">Judul</th>
                                         <th class="text-center align-middle">Kelas</th>
                                     </tr>
+                                    </thead>
+                                    <tbody>
                                     <?php
                                     $no = 1;
                                     foreach ($curr_materi as $key => $value) :
                                         $arr = unserialize($value->materi_kelas ?? '');
                                         $arrIds[] = $value->id_materi;
                                         $rows = count($arr) > 1 ? count($arr) : '1';
+                                        $mStatusKey = $value->status == '1' ? 'aktif' : 'nonaktif';
+                                        $mSearchKey = strtolower($value->nama_guru . ' ' . $value->kode . ' ' . $value->kode_materi . ' ' . $value->judul_materi);
                                         ?>
-                                        <tr>
+                                        <tr class="js-materi-row" data-materi-group="<?= $value->id_materi ?>" data-materi-status="<?= $mStatusKey ?>" data-search="<?= html_escape($mSearchKey) ?>">
                                             <td rowspan="<?= $rows ?>" class="text-center align-middle"><?= $no ?></td>
                                             <td rowspan="<?= $rows ?>" class="align-middle">
                                                 <?= $value->nama_guru ?><br><b><?= $value->kode ?></b>
@@ -203,7 +217,7 @@ foreach ($materi as $k => $m) {
                                             </td>
                                         </tr>
                                         <?php for ($k = 1; $k < count($arr); $k++) : ?>
-                                        <tr>
+                                        <tr class="js-materi-row" data-materi-group="<?= $value->id_materi ?>" data-materi-status="<?= $mStatusKey ?>" data-search="<?= html_escape($mSearchKey) ?>">
                                             <td class="text-center align-middle">
                                                 <b><?= isset($kelas_materi[$value->id_materi]) && isset($kelas_materi[$value->id_materi][$arr[$k]])
                                                         ? $kelas_materi[$value->id_materi][$arr[$k]]
@@ -240,6 +254,7 @@ foreach ($materi as $k => $m) {
                                         </tr>
                                     <?php endfor;
                                         $no++; endforeach; ?>
+                                    </tbody>
                                 </table>
                             </div>
                         <?php else: ?>
@@ -788,5 +803,24 @@ foreach ($materi as $k => $m) {
             }
         });
     }
+
+    $(document).ready(function () {
+        function applyMateriFilter() {
+            var activeChip = $('#materi-status-chips .ui-chip.is-active');
+            var statusFilter = activeChip.length ? activeChip.data('materi-filter') : 'all';
+            var q = ($('#materi-quick-search').val() || '').trim().toLowerCase();
+            $('.js-materi-row').each(function () {
+                var st = $(this).attr('data-materi-status') || '';
+                var key = ($(this).attr('data-search') || $(this).text()).toLowerCase();
+                $(this).toggle((statusFilter === 'all' || st === statusFilter) && (!q || key.indexOf(q) !== -1));
+            });
+        }
+        $('#materi-status-chips').on('click', '.ui-chip', function () {
+            $('#materi-status-chips .ui-chip').removeClass('is-active');
+            $(this).addClass('is-active');
+            applyMateriFilter();
+        });
+        $('#materi-quick-search').on('input', applyMateriFilter);
+    });
 
 </script>

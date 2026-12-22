@@ -10,9 +10,14 @@
 <div class="content-wrapper bg-white">
     <section class="content-header">
         <div class="container-fluid">
-            <div class="row mb-2">
+            <div class="row mb-2 align-items-center">
                 <div class="col-sm-6">
                     <h1><?= $judul ?></h1>
+                </div>
+                <div class="col-sm-6 text-sm-right mt-2 mt-sm-0">
+                    <button class="btn btn-default btn-sm" data-toggle="modal" data-target="#infoModal">
+                        <i class="fas fa-info-circle mr-1"></i> Info Error
+                    </button>
                 </div>
             </div>
         </div>
@@ -22,27 +27,31 @@
         <div class="container-fluid">
             <div class="card card-default my-shadow mb-4">
                 <div class="card-header">
-                    <h6 class="card-title"><?= $subjudul ?></h6>
-                    <button class="card-tools btn btn-default btn-sm mr-2 btn-toggle" data-toggle="modal"
-                            data-target="#infoModal"><i class="fas fa-info-circle mr-1"></i> Info Error
-                    </button>
+                    <h6 class="card-title d-flex align-items-center" style="gap: 0.55rem;">
+                        <span class="ui-card-icon tone-accent"><i class="fas fa-satellite-dish"></i></span>
+                        <span><?= $subjudul ?></span>
+                    </h6>
+                    <div class="card-tools">
+                        <button class="ui-help-toggle" type="button" data-toggle="collapse" data-target="#statusHelpCollapse" aria-expanded="false" aria-controls="statusHelpCollapse">
+                            <i class="fas fa-question-circle"></i> Panduan Aksi
+                        </button>
+                    </div>
                 </div>
                 <div class="card-body">
+                    <div class="ui-token-strip">
+                        <span class="ui-token-strip-label"><i class="fas fa-key mr-1"></i> Token Aktif</span>
+                        <input id="token-input" class="form-control ui-token-strip-input" readonly="readonly" aria-label="Token Ujian"/>
+                        <button type="button" class="btn btn-default btn-sm" id="btn-copy-status-token" style="border-radius: 999px;">
+                            <i class="far fa-copy"></i> <span>Salin</span>
+                        </button>
+                        <span id="interval" class="badge badge-light border ui-mono d-none">-- : -- : --</span>
+                        <div id="kolom-kanan" class="ml-auto d-flex align-items-center"></div>
+                    </div>
+
                     <div class="row">
-                        <div class="col-12 mb-3">
-                            <div class="input-group">
-                                <div class="input-group-prepend">
-                                    <span class="input-group-text text-center">TOKEN</span>
-                                </div>
-                                <input id="token-input" class="form-control text-bold text-center" readonly="readonly"/>
-                                <div class="input-group-append" id="kolom-kanan">
-                                    <span id="interval" class="input-group-text text-xs d-none">-- : -- : --</span>
-                                </div>
-                            </div>
-                        </div>
                         <div class="col-12 col-md-6 mb-3">
                             <div class="input-group">
-                                <div class="input-group-prepend w-30">
+                                <div class="input-group-prepend">
                                     <span class="input-group-text">Jadwal</span>
                                 </div>
                                 <?php
@@ -52,8 +61,8 @@
                                     null,
                                     'id="jadwal" class="form-control"'
                                 ); ?>
-                                <div class="input-group-append w-30">
-                                    <select name="printby" id="printby" class="form-control" style="background-color: #e9ecef;">
+                                <div class="input-group-append">
+                                    <select name="printby" id="printby" class="form-control">
                                         <option value="1" selected="selected">By Ruang</option>
                                         <option value="2">By Kelas</option>
                                     </select>
@@ -62,7 +71,7 @@
                         </div>
                         <div class="col-12 col-md-6 mb-3 d-none" id="by-kelas">
                             <div class="input-group">
-                                <div class="input-group-prepend w-30">
+                                <div class="input-group-prepend">
                                     <span class="input-group-text">Kelas</span>
                                 </div>
                                 <select name="kelas" id="kelas" class="form-control">
@@ -71,7 +80,7 @@
                         </div>
                         <div class="col-6 mb-3 col-md-3 by-ruang">
                             <div class="input-group">
-                                <div class="input-group-prepend w-30">
+                                <div class="input-group-prepend">
                                     <span class="input-group-text">Ruang</span>
                                 </div>
                                 <select name="ruang" id="ruang" class="form-control"></select>
@@ -79,78 +88,91 @@
                         </div>
                         <div class="col-6 mb-3 col-md-3 by-ruang">
                             <div class="input-group">
-                                <div class="input-group-prepend w-30">
+                                <div class="input-group-prepend">
                                     <span class="input-group-text">Sesi</span>
                                 </div>
                                 <select name="sesi" id="sesi" class="form-control"></select>
                             </div>
                         </div>
                     </div>
-                    <hr>
-                    <div class="row d-none" id="info">
-                        <div class="col-md-5">
-                            <div class="alert alert-default-success border-success">
-                                <h6><i class="icon fas fa-check"></i> Info Ujian</h6>
-                                <div id="info-ujian"></div>
-                            </div>
+
+                    <div class="collapse mb-3" id="statusHelpCollapse">
+                        <div class="alert alert-default-info mb-0 small" id="info-penggunaan">
+                            <ul class="pl-3 mb-0">
+                                <li>Gunakan tombol <b>Refresh</b> untuk memperbarui status terbaru siswa.</li>
+                                <li><b>RESET WAKTU:</b> Mengizinkan siswa melanjutkan jika logout dan waktu ujian habis.</li>
+                                <li><b>RESET IZIN:</b> Mengizinkan siswa berpindah perangkat saat ujian berlangsung.</li>
+                                <li><b>PAKSA SELESAI:</b> Memaksa sesi ujian siswa diselesaikan.</li>
+                                <li><b>ULANG:</b> Mereset ujian siswa untuk mengerjakan ulang dari awal.</li>
+                                <li>Klik <b>Terapkan Aksi</b> untuk memproses seluruh siswa yang dicentang.</li>
+                            </ul>
                         </div>
-                        <div class="col-md-7">
-                            <div class="alert alert-default-info border-info">
-                                <div id="info-penggunaan">
-                                    <ul>
-                                        <li>
-                                            Gunakan tombol <span class="badge badge-success pt-1 pb-1"><i
-                                                        class="fa fa-sync ml-1 mr-1"></i> Refresh</span>
-                                            untuk merefresh halaman
-                                        </li>
-                                        <li>
-                                            <b>RESET WAKTU.</b> Jika siswa logout sebelum selesai dan tidak melanjutkan
-                                            sampai waktu ujian habis maka akan ditolak, jika ingin melanjutkan maka
-                                            harus reset waktu.
-                                        </li>
-                                        <li>
-                                            Aksi <b>RESET IZIN</b> untuk mengizinkkan siswa mengerjakan ujian di
-                                            perangkat berbeda.
-                                        </li>
-                                        <li>
-                                            Aksi <b>PAKSA SELESAI</b> untuk memaksa siswa menyelesaikan ujian.
-                                        </li>
-                                        <li>
-                                            Aksi <b>ULANG</b> untuk mengulang ujian siswa dari awal.
-                                        </li>
-                                        <li>
-                                            <span class="badge badge-success"><i class="fa fa-check ml-1 mr-1"></i> Terapkan Aksi</span>
-                                            untuk menerapkan aksi terpilih ke setiap siswa yang dipilih
-                                        </li>
-                                    </ul>
+                    </div>
+
+                    <div class="d-none" id="info">
+                        <!-- Live Proktor KPI & Quick-Filter Strip -->
+                        <div class="ui-status-kpi-grid" id="status-kpi-strip">
+                            <button type="button" class="ui-status-kpi-btn is-active" data-status-filter="all">
+                                <div>
+                                    <div class="ui-status-kpi-lbl">Total Peserta</div>
+                                    <div class="ui-status-kpi-num" id="kpi-total">0</div>
+                                </div>
+                                <span class="ui-status-kpi-icon"><i class="fas fa-users"></i></span>
+                            </button>
+                            <button type="button" class="ui-status-kpi-btn tone-ongoing" data-status-filter="ongoing">
+                                <div>
+                                    <div class="ui-status-kpi-lbl">Mengerjakan</div>
+                                    <div class="ui-status-kpi-num" id="kpi-ongoing">0</div>
+                                </div>
+                                <span class="ui-status-kpi-icon"><i class="fas fa-pen-nib"></i></span>
+                            </button>
+                            <button type="button" class="ui-status-kpi-btn tone-done" data-status-filter="done">
+                                <div>
+                                    <div class="ui-status-kpi-lbl">Selesai</div>
+                                    <div class="ui-status-kpi-num" id="kpi-done">0</div>
+                                </div>
+                                <span class="ui-status-kpi-icon"><i class="fas fa-check-circle"></i></span>
+                            </button>
+                            <button type="button" class="ui-status-kpi-btn tone-waiting" data-status-filter="not-started">
+                                <div>
+                                    <div class="ui-status-kpi-lbl">Belum Mulai</div>
+                                    <div class="ui-status-kpi-num" id="kpi-waiting">0</div>
+                                </div>
+                                <span class="ui-status-kpi-icon"><i class="far fa-clock"></i></span>
+                            </button>
+                        </div>
+
+                        <div class="alert alert-default-success py-2 px-3 mb-3">
+                            <div id="info-ujian" class="small"></div>
+                        </div>
+
+                        <?php $dnone = $this->ion_auth->is_admin() ? '' : 'd-none'; ?>
+                        <div class="ui-sub-toolbar">
+                            <div class="ui-sub-toolbar-group">
+                                <button type="button" class="btn btn-primary btn-sm"
+                                        onclick="refreshStatus()"
+                                        data-toggle="tooltip"
+                                        title="Refresh">
+                                    <i class="fa fa-sync"></i> Refresh
+                                </button>
+                                <div class="ui-search-wrap">
+                                    <i class="fas fa-search ui-search-icon"></i>
+                                    <input type="search" id="cari-status-siswa"
+                                           class="form-control form-control-sm" placeholder="Cari nama / no. peserta...">
                                 </div>
                             </div>
-                        </div>
-                        <div class="col-12">
-                            <button type="button" class="btn btn-success align-bottom mb-2"
-                                    onclick="refreshStatus()"
-                                    data-toggle="tooltip"
-                                    title="Refresh">
-                                <i class="fa fa-sync ml-1 mr-1"></i> Refresh
-                            </button>
-                            <?php
-                            $dnone = $this->ion_auth->is_admin() ? '' : 'd-none';
-                            ?>
-                            <div class="float-right align-bottom mb-2">
-                                <label><input type="search" id="cari-status-siswa"
-                                              class="form-control form-control-sm" placeholder="Cari">
-                                </label>
-                                <button type="button" class="btn btn-success ml-2 <?= $dnone ?>"
+                            <div class="ui-sub-toolbar-group">
+                                <button type="button" class="btn btn-success btn-sm <?= $dnone ?>"
                                         onclick="terapkanAksi()"
                                         data-toggle="tooltip"
                                         title="Terapkan Aksi pada siswa terpilih">
-                                    <i class="fa fa-check ml-1 mr-1"></i> Terapkan Aksi
+                                    <i class="fa fa-check"></i> Terapkan Aksi
                                 </button>
                             </div>
                         </div>
                     </div>
-                    <div class="table-responsive">
-                        <table class="table table-bordered" id="table-status">
+                    <div class="table-responsive ui-table-scroll">
+                        <table class="table table-bordered table-hover" id="table-status">
                         </table>
                     </div>
                 </div>
@@ -360,6 +382,7 @@
             '<th class="text-center align-middle ' + dnone + '">Ulang<br><input id="input-ulang-all" class="check" type="checkbox"></th>' +
             '</tr></thead><tbody>';
 
+        var cntOngoing = 0, cntDone = 0, cntWaiting = 0;
         if (data.siswa.length > 0) {
             for (let i = 0; i < data.siswa.length; i++) {
                 var idSiswa = data.siswa[i].id_siswa;
@@ -375,7 +398,6 @@
                         if (logging[k] != null) {
                             reset = logging[k].reset;
                             var t = logging[k].log_time.split(/[- :]/);
-                            //var d = new Date(Date.UTC(t[0], t[1]-1, t[2], t[3], t[4], t[5]));
                             mulai = t[3] + ':' + t[4];
                         }
                     } else {
@@ -388,34 +410,37 @@
 
                 var belumUjian = data.durasi[idSiswa].dur == null;
                 var sudahSelesai = !belumUjian && data.durasi[idSiswa].dur.selesai != null;
-                var loading = belumUjian ? '' : (sudahSelesai ? "" : '<i class="fa fa-spinner fa-spin mr-2"></i>');
+                var rowStatus = belumUjian ? 'not-started' : (sudahSelesai ? 'done' : 'ongoing');
+                if (rowStatus === 'ongoing') cntOngoing++;
+                else if (rowStatus === 'done') cntDone++;
+                else cntWaiting++;
+
+                var statusPill = belumUjian
+                    ? '<span class="badge badge-secondary ml-1">Belum</span>'
+                    : (sudahSelesai
+                        ? '<span class="badge badge-success ml-1">Selesai</span>'
+                        : '<span class="badge badge-warning ml-1"><i class="fa fa-spinner fa-spin mr-1"></i>Aktif</span>');
 
                 var disabledResetWaktu = !sudahSelesai && !adaWaktu ? '' : 'disabled';
                 var disabledReset = !sudahSelesai && reset != null && reset == '0' ? '' : 'disabled';
                 var disabledSelesai = !sudahSelesai && !belumUjian ? '' : 'disabled';
                 var disabledUlang = belumUjian ? 'disabled' : (sudahSelesai ? '' : 'disabled');
 
-                // jika ingin selalu aktif
-                // var disabledResetWaktu = '';     // reset waktu selalu aktif
-                // var disabledReset = '';          // reset izin selalu aktif
-                // var disabledSelesai = '';        // paksa selesai selalu aktif
-                // var disabledUlang = '';         // ulangi selalu aktif
-
                 var sesi = data.siswa[i].kode_sesi;
                 var ruang = data.siswa[i].kode_ruang;
                 var kelas = data.siswa[i].kode_kelas;
 
-                tbody += '<tr data-id="' + idSiswa + '">' +
+                tbody += '<tr data-id="' + idSiswa + '" data-status="' + rowStatus + '">' +
                     '<td class="text-center align-middle">' + (i + 1) + '</td>' +
-                    '<td class="text-center align-middle">' + data.siswa[i].nomor_peserta + '</td>' +
-                    '<td class="align-middle">' + data.siswa[i].nama + '</td>' +
-                    '<td class="text-center align-middle">' + kelas + '</td>' +
+                    '<td class="text-center align-middle ui-mono">' + data.siswa[i].nomor_peserta + '</td>' +
+                    '<td class="align-middle font-weight-bold">' + data.siswa[i].nama + '</td>' +
+                    '<td class="text-center align-middle"><span class="badge badge-light border">' + kelas + '</span></td>' +
                     '<td class="text-center align-middle">' + sesi + '</td>' +
                     '<td class="text-center align-middle">' + ruang + '</td>' +
-                    '<td class="text-center align-middle">' + mulai + '</td>' +
-                    '<td class="text-center align-middle">' + loading + durasi + '</td>' +
+                    '<td class="text-center align-middle ui-mono">' + mulai + '</td>' +
+                    '<td class="text-center align-middle ui-mono">' + durasi + ' ' + statusPill + '</td>' +
                     '<td class="text-center align-middle '+dnone+'">' +
-                    '	<button type="button" class="btn btn-default" ' +
+                    '	<button type="button" class="btn btn-default btn-sm" ' +
                     'data-siswa="' + idSiswa + '" data-jadwal="' + data.info.id_jadwal + '" ' +
                     'data-toggle="modal" data-target="#resetModal" ' + disabledReset + '><i class="fa fa-refresh"></i></button>' +
                     '</td>' +
@@ -436,26 +461,22 @@
 
         tbody += '</tbody>';
         $('#table-status').html(tbody);
+        $('#kpi-total').text(data.siswa.length);
+        $('#kpi-ongoing').text(cntOngoing);
+        $('#kpi-done').text(cntDone);
+        $('#kpi-waiting').text(cntWaiting);
+        $('#status-kpi-strip .ui-status-kpi-btn').removeClass('is-active');
+        $('#status-kpi-strip .ui-status-kpi-btn[data-status-filter="all"]').addClass('is-active');
         $('#info').removeClass('d-none');
 
-        var infoJadwal = '<div class="row">' +
-            '<div class="col-4">Mapel</div>' +
-            '<div class="col-8">' +
-            '<b>' + data.info.nama_mapel + '</b>' +
-            '</div>' +
-            '<div class="col-4">Guru</div>' +
-            '<div class="col-8">' +
-            '<b>' + data.info.nama_guru + '</b>' +
-            '</div>' +
-            '<div class="col-4">Jenis Ujian</div>' +
-            '<div class="col-8">' +
-            '<b>'+data.info.kode_jenis+'</b>' +
-            '</div>' +
-            '<div class="col-4">Jml. Soal</div>' +
-            '<div class="col-8">' +
-            '<b>' + (parseInt(data.info.tampil_pg) + parseInt(data.info.tampil_kompleks) +
-                parseInt(data.info.tampil_jodohkan) + parseInt(data.info.tampil_isian) +
-                parseInt(data.info.tampil_esai)) + '</b>' +
+        var totalSoalInfo = parseInt(data.info.tampil_pg) + parseInt(data.info.tampil_kompleks) +
+            parseInt(data.info.tampil_jodohkan) + parseInt(data.info.tampil_isian) +
+            parseInt(data.info.tampil_esai);
+        var infoJadwal = '<div class="d-flex flex-wrap align-items-center" style="gap: 0.75rem 1.25rem;">' +
+            '<span><i class="fas fa-book mr-1"></i> Mapel: <b>' + data.info.nama_mapel + '</b></span>' +
+            '<span><i class="fas fa-user-tie mr-1"></i> Guru: <b>' + data.info.nama_guru + '</b></span>' +
+            '<span><i class="fas fa-tag mr-1"></i> Jenis: <b>' + data.info.kode_jenis + '</b></span>' +
+            '<span><i class="fas fa-list-ol mr-1"></i> Jml. Soal: <b>' + totalSoalInfo + '</b></span>' +
             '</div>';
 
         $('#info-ujian').html(infoJadwal);
@@ -515,7 +536,18 @@
             }
         });
 
-        $('#cari-status-siswa').quicksearch('#table-status tbody tr');
+        function applyStatusFilter() {
+            var activeBtn = $('#status-kpi-strip .ui-status-kpi-btn.is-active');
+            var filter = activeBtn.length ? activeBtn.data('status-filter') : 'all';
+            var q = ($('#cari-status-siswa').val() || '').trim().toLowerCase();
+            $('#table-status tbody tr[data-id]').each(function () {
+                var st = $(this).attr('data-status') || '';
+                var txt = $(this).text().toLowerCase();
+                $(this).toggle((filter === 'all' || st === filter) && (!q || txt.indexOf(q) !== -1));
+            });
+        }
+        window.applyStatusFilter = applyStatusFilter;
+        applyStatusFilter();
     }
 
     function getDetailJadwal(idJadwal) {
@@ -652,6 +684,47 @@
         opsiRuang.select2({theme: 'bootstrap4'});
         opsiSesi.select2({theme: 'bootstrap4'});
         opsiJadwal.select2({theme: 'bootstrap4'});
+
+        // Live Proktor status KPI quick filter
+        $('#status-kpi-strip').on('click', '.ui-status-kpi-btn', function () {
+            var filter = $(this).data('status-filter');
+            $('#status-kpi-strip .ui-status-kpi-btn').removeClass('is-active');
+            $(this).addClass('is-active');
+            var q = ($('#cari-status-siswa').val() || '').trim().toLowerCase();
+            $('#table-status tbody tr[data-id]').each(function () {
+                var st = $(this).attr('data-status') || '';
+                var txt = $(this).text().toLowerCase();
+                var okStatus = (filter === 'all' || st === filter);
+                var okText = (!q || txt.indexOf(q) !== -1);
+                $(this).toggle(okStatus && okText);
+            });
+        });
+        $('#cari-status-siswa').on('input', function () {
+            var activeBtn = $('#status-kpi-strip .ui-status-kpi-btn.is-active');
+            var filter = activeBtn.length ? activeBtn.data('status-filter') : 'all';
+            var q = ($(this).val() || '').trim().toLowerCase();
+            $('#table-status tbody tr[data-id]').each(function () {
+                var st = $(this).attr('data-status') || '';
+                var txt = $(this).text().toLowerCase();
+                $(this).toggle((filter === 'all' || st === filter) && (!q || txt.indexOf(q) !== -1));
+            });
+        });
+        $('#btn-copy-status-token').on('click', function () {
+            var val = ($('#token-input').val() || '').trim();
+            if (!val) return;
+            var btn = this;
+            var done = function () {
+                var old = btn.innerHTML;
+                btn.innerHTML = '<i class="fas fa-check"></i> <span>Tersalin</span>';
+                setTimeout(function () { btn.innerHTML = old; }, 1400);
+            };
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(val).then(done).catch(function () {});
+            } else {
+                $('#token-input').select();
+                try { document.execCommand('copy'); done(); } catch (e) {}
+            }
+        });
 
     });
 

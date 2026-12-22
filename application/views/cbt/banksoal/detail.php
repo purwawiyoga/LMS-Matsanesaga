@@ -125,60 +125,73 @@
                     //var_dump($check_soal);
                     ?>
 
-                    <div class="row">
-                        <div class="col-lg-6 col-md-8">
-                            <ul class="list-group list-group-unbordered">
-                                <li class="list-group-item p-1"> Kode Bank Soal
-                                    <span class="float-right"><b><?= $bank->bank_kode ?></b></span>
-                                </li>
-                                <li class="list-group-item p-1"> Mata Pelajaran
-                                    <span class="float-right"><b><?= $bank->nama_mapel ?></b></span>
-                                </li>
-                                <li class="list-group-item p-1"> Guru
-                                    <span class="float-right">
-											<b><?= $bank->nama_guru ?></b>
-										</span>
-                                </li>
-                                <li class="list-group-item p-1"> Kelas
-                                    <span class="float-right"><b><?= $kelasbank ?></b></span>
-                                </li>
-                            </ul>
-                        </div>
-                        <div class="col-lg-3 col-md-4">
-                            <ul class="list-group list-group-unbordered">
-                                <li class="list-group-item p-1"> Total Seharusnya
-                                    <span class="float-right"><b><?= $total_soal_seharusnya_tampil ?></b></span>
-                                </li>
-                                <li class="list-group-item p-1"> Total Soal dibuat
-                                    <span class="float-right"><b><?= count($soals) ?></b></span>
-                                </li>
-                                <li class="list-group-item p-1"> Total ditampilkan
-                                    <span class="float-right"><b><?= $total_soal_tampil ?></b></span>
-                                </li>
-                                <li class="list-group-item p-1"> Ket.
-                                    <span class="float-right"><b><?= $status_soal ?></b></span>
-                                </li>
-                            </ul>
-                        </div>
-                        <div class="col-lg-3 mt-2">
-                            <div class="card">
-                                <div class="card-body text-center p-2 <?= $bg_color ?>">
-                                    <b>Pembuatan Soal</b>
-                                    <br>
-                                    <span class="text-lg"><b><?= $status_soal ?></b></span>
-                                    <br>
-                                    <span><?= $ket_soal ?></span>
-                                </div>
+                    <?php
+                    $readiness_pct = $total_soal_seharusnya_tampil > 0
+                        ? min(100, (int) round(($total_soal_tampil / $total_soal_seharusnya_tampil) * 100))
+                        : 0;
+                    $status_tone = ($total_soal_tampil < $total_soal_seharusnya_tampil) ? 'danger' : 'success';
+                    ?>
+                    <div class="row align-items-stretch mb-3">
+                        <div class="col-lg-5 col-md-6 mb-3 mb-lg-0">
+                            <div class="ui-editor-paper h-100">
+                                <div class="small font-weight-bold text-uppercase text-muted mb-2">Identitas Bank Soal</div>
+                                <ul class="ui-bento-meta-list">
+                                    <li class="ui-bento-meta-row">
+                                        <span class="ui-bento-meta-key">Kode Bank</span>
+                                        <span class="ui-bento-meta-val ui-mono"><?= $bank->bank_kode ?></span>
+                                    </li>
+                                    <li class="ui-bento-meta-row">
+                                        <span class="ui-bento-meta-key">Mata Pelajaran</span>
+                                        <span class="ui-bento-meta-val"><?= $bank->nama_mapel ?></span>
+                                    </li>
+                                    <li class="ui-bento-meta-row">
+                                        <span class="ui-bento-meta-key">Guru</span>
+                                        <span class="ui-bento-meta-val"><?= $bank->nama_guru ?></span>
+                                    </li>
+                                    <li class="ui-bento-meta-row">
+                                        <span class="ui-bento-meta-key">Kelas</span>
+                                        <span class="ui-bento-meta-val"><?= $kelasbank ?></span>
+                                    </li>
+                                </ul>
                             </div>
                         </div>
-                        <div class="col-12 mt-1">
-                            <div class="alert alert-default-info">
-                                Jika keteragan pembuatan soal sudah <b>SELESAI</b> tapi tidak muncul di akun siswa, klik
-                                tombol
-                                <span class="badge badge-btn badge-primary">
-                                <i class="fa fa-save"></i> <span class="d-none d-md-inline-block ml-1">Simpan Soal Terpilih</span>
-                            </span>
-                                di bawah
+                        <div class="col-lg-4 col-md-6 mb-3 mb-lg-0">
+                            <div class="ui-editor-paper h-100">
+                                <div class="small font-weight-bold text-uppercase text-muted mb-2">Ringkasan Butir Soal</div>
+                                <ul class="ui-bento-meta-list">
+                                    <li class="ui-bento-meta-row">
+                                        <span class="ui-bento-meta-key">Target Tampil</span>
+                                        <span class="ui-bento-meta-val ui-mono"><?= $total_soal_seharusnya_tampil ?></span>
+                                    </li>
+                                    <li class="ui-bento-meta-row">
+                                        <span class="ui-bento-meta-key">Total Dibuat</span>
+                                        <span class="ui-bento-meta-val ui-mono"><?= count($soals) ?></span>
+                                    </li>
+                                    <li class="ui-bento-meta-row">
+                                        <span class="ui-bento-meta-key">Total Ditampilkan</span>
+                                        <span class="ui-bento-meta-val ui-mono"><?= $total_soal_tampil ?></span>
+                                    </li>
+                                    <li class="ui-bento-meta-row">
+                                        <span class="ui-bento-meta-key">Status</span>
+                                        <span class="badge badge-<?= $status_tone ?>"><?= $status_soal ?></span>
+                                    </li>
+                                </ul>
+                            </div>
+                        </div>
+                        <div class="col-lg-3">
+                            <div class="ui-token-hero h-100 p-3" style="min-height: 150px; background: <?= $status_tone === 'success' ? 'var(--ui-success-soft)' : 'var(--ui-danger-soft)' ?>; border-color: <?= $status_tone === 'success' ? 'rgba(16,185,129,0.3)' : 'rgba(239,68,68,0.3)' ?>; box-shadow: none;">
+                                <span class="badge badge-<?= $status_tone ?>">Pembuatan Soal</span>
+                                <div class="h4 font-weight-bold mb-0" style="color: var(--ui-text);"><?= $status_soal ?></div>
+                                <div class="progress w-100" style="height: 8px; border-radius: 999px; background: rgba(15,23,42,0.1);">
+                                    <div class="progress-bar bg-<?= $status_tone ?>" role="progressbar" style="width: <?= $readiness_pct ?>%;" aria-valuenow="<?= $readiness_pct ?>" aria-valuemin="0" aria-valuemax="100"></div>
+                                </div>
+                                <small class="text-muted text-center" style="line-height: 1.3;"><?= $ket_soal ?> (<?= $readiness_pct ?>%)</small>
+                            </div>
+                        </div>
+                        <div class="col-12 mt-3">
+                            <div class="alert alert-default-info mb-0 small py-2">
+                                <i class="fas fa-info-circle mr-1"></i> Jika keterangan pembuatan soal sudah <b>SELESAI</b> tapi tidak muncul di akun siswa, klik tombol
+                                <span class="badge badge-primary"><i class="fa fa-save"></i> Simpan Soal Terpilih</span> di bawah.
                             </div>
                         </div>
                     </div>

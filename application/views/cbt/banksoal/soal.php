@@ -69,19 +69,30 @@ foreach ($soal_ada as $key => $value) {
 
     <section class="content">
         <div class="container-fluid">
-            <div class="card my-shadow">
-                <div class="card-body">
-                    <div class="row">
-                        <h6 class="col-md-6"><b>Bank
-                                Soal:</b> <?= $bank->bank_kode . ' | PG: ' . $bank->tampil_pg . ', Essai: ' . $bank->tampil_esai ?>
-                        </h6>
+            <div class="card my-shadow mb-3">
+                <div class="card-body py-3">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between" style="gap: 0.75rem;">
+                        <div class="d-flex align-items-center" style="gap: 0.65rem;">
+                            <span class="ui-card-icon"><i class="fas fa-book-open"></i></span>
+                            <div>
+                                <div class="small text-muted font-weight-bold text-uppercase" style="font-size: 0.68rem;">Bank Soal</div>
+                                <div class="font-weight-bold ui-mono" style="font-size: 1rem;"><?= $bank->bank_kode ?></div>
+                            </div>
+                        </div>
+                        <div class="d-flex flex-wrap align-items-center" style="gap: 0.45rem;">
+                            <span class="ui-legend-pill">PG: <b class="ui-mono"><?= $bank->tampil_pg ?></b></span>
+                            <span class="ui-legend-pill">PGK: <b class="ui-mono"><?= $bank->tampil_kompleks ?></b></span>
+                            <span class="ui-legend-pill">Jodoh: <b class="ui-mono"><?= $bank->tampil_jodohkan ?></b></span>
+                            <span class="ui-legend-pill">Isian: <b class="ui-mono"><?= $bank->tampil_isian ?></b></span>
+                            <span class="ui-legend-pill">Essai: <b class="ui-mono"><?= $bank->tampil_esai ?></b></span>
+                        </div>
                     </div>
                 </div>
             </div>
             <?= form_open('create', array('id' => 'create')) ?>
-            <div class="card my-shadow">
-                <div class="card-header p-2">
-                    <ul class="nav nav-pills">
+            <div class="card my-shadow mb-3">
+                <div class="card-header p-2" style="overflow-x: auto;">
+                    <ul class="nav nav-pills flex-nowrap" style="gap: 0.35rem; white-space: nowrap;">
                         <li class="nav-item"><a class="nav-link <?= $tab_active == '1' ? 'active' : '' ?>"
                                                 href="<?= base_url('cbtbanksoal/buatsoal/' . $bank->id_bank . '?tab=1') ?>">Pilihan
                                 Ganda</a></li>
@@ -109,106 +120,116 @@ foreach ($soal_ada as $key => $value) {
 
                     <div class="tab-content">
                         <div class="tab-pane  <?= $tab_active == '1' ? 'active' : '' ?>" id="ganda">
-                            <div class="alert alert-default-success align-content-center" role="alert">
+                            <div class="alert alert-default-success py-2 px-3 small mb-2" role="alert">
                                 Pilihan Ganda, jumlah soal seharusnya: <b><?= $bank->tampil_pg ?></b>
                             </div>
-                            <span><b>PG NOMOR: </b></span><br>
+                            <span class="small font-weight-bold text-muted">PG NOMOR:</span>
+                            <div class="ui-soal-nav-grid">
                             <?php
                             $no = 1;
                             $tpg = !isset($jml_pg) || $jml_pg == null || $jml_pg->nomor_soal == null ? 0 : $jml_pg->nomor_soal;
                             for ($i = 0; $i < $tpg; $i++) : ?>
                                 <a href="javascript:void(0)"
-                                   class="mt-1 btn btn-circle-sm <?= !in_array($no, $pg_belum_komplit) ? 'btn-success' : 'btn-outline-danger' ?> <?= is_null($soal) ? ($no == 1 ? 'active' : '') : ($no == $soal->nomor_soal ? 'active' : '') ?>"
+                                   class="btn btn-circle-sm <?= !in_array($no, $pg_belum_komplit) ? 'btn-success' : 'btn-outline-danger' ?> <?= is_null($soal) ? ($no == 1 ? 'active' : '') : ($no == $soal->nomor_soal ? 'active' : '') ?>"
                                    onclick="getSoalById(<?= $bank->id_bank ?>, <?= $no ?>, <?= '1' . $no ?>, '1')"
                                    id="btn-<?= '1' . $no ?>"><?= $no ?>
                                 </a>
                                 <?php
                                 $no++;
                             endfor; ?>
-                            <a href="javascript:void(0)" class="pt-1 btn btn-oval-sm btn-outline-success"
+                            <a href="javascript:void(0)" class="btn btn-oval-sm btn-outline-success"
                                data-mapel="<?= $bank->bank_mapel_id ?>" data-bank="<?= $bank->id_bank ?>"
                                data-nomor="<?= $no ?>" onclick="tambahSoalPg(this)" id="btn-add-new-pg"><i
                                         class="fa fa-plus"></i> Tambah PG</a>
+                            </div>
                         </div>
                         <div class="tab-pane <?= $tab_active == '2' ? 'active' : '' ?>" id="kompleks">
-                            <div class="alert alert-default-success align-content-center" role="alert">
+                            <div class="alert alert-default-success py-2 px-3 small mb-2" role="alert">
                                 Pilihan Ganda Kompleks, jumlah soal seharusnya: <b><?= $bank->tampil_kompleks ?></b>
                             </div>
-                            <span><b>SOAL NOMOR: </b></span><br>
+                            <span class="small font-weight-bold text-muted">SOAL NOMOR:</span>
+                            <div class="ui-soal-nav-grid">
                             <?php
 
                             $tpg2 = !isset($jml_pg2) || $jml_pg2 == null || $jml_pg2->nomor_soal == null ? 0 : $jml_pg2->nomor_soal;
                             $no2 = 1;
                             for ($i = 0; $i < $tpg2; $i++) : ?>
                                 <a href="javascript:void(0)"
-                                   class="mt-1 btn btn-circle-sm <?= !in_array($no2, $pg2_belum_komplit) ? 'btn-success' : 'btn-outline-danger' ?> <?= is_null($soal) ? ($no2 == 1 ? 'active' : '') : ($no2 == $soal->nomor_soal ? 'active' : '') ?>"
+                                   class="btn btn-circle-sm <?= !in_array($no2, $pg2_belum_komplit) ? 'btn-success' : 'btn-outline-danger' ?> <?= is_null($soal) ? ($no2 == 1 ? 'active' : '') : ($no2 == $soal->nomor_soal ? 'active' : '') ?>"
                                    onclick="getSoalById(<?= $bank->id_bank ?>, <?= $no2 ?>, <?= '2' . $no2 ?>, '2')"
                                    id="btn-<?= '2' . $no2 ?>"><?= $no2 ?>
                                 </a>
                                 <?php
                                 $no2++;
                             endfor; ?>
-                            <a href="javascript:void(0)" class="pt-1 btn btn-oval-sm btn-outline-success"
+                            <a href="javascript:void(0)" class="btn btn-oval-sm btn-outline-success"
                                data-mapel="<?= $bank->bank_mapel_id ?>" data-bank="<?= $bank->id_bank ?>"
                                data-nomor="<?= $no2 ?>" onclick="tambahSoalPg2(this)" id="btn-add-new-pg"><i
                                         class="fa fa-plus"></i> Tambah PG Kompleks</a>
+                            </div>
                         </div>
                         <div class="tab-pane <?= $tab_active == '3' ? 'active' : '' ?>" id="jodoh">
-                            <div class="alert alert-default-success align-content-center" role="alert">
+                            <div class="alert alert-default-success py-2 px-3 small mb-2" role="alert">
                                 Soal Menjodohkan, jumlah soal seharusnya: <b><?= $bank->tampil_jodohkan ?></b>
                             </div>
-                            <span><b>SOAL NOMOR: </b></span><br>
+                            <span class="small font-weight-bold text-muted">SOAL NOMOR:</span>
+                            <div class="ui-soal-nav-grid">
                             <?php $noj = 1;
                             $tej = !isset($jml_jodohkan) || $jml_jodohkan == null || $jml_jodohkan->nomor_soal == null ? 0 : $jml_jodohkan->nomor_soal;
                             for ($i = 0; $i < $tej; $i++) : ?>
                                 <a href="javascript:void(0)"
-                                   class="mt-1 btn btn-circle-sm <?= !in_array($noj, $jodohkan_belum_komplit) ? 'btn-primary' : 'btn-outline-danger' ?>"
+                                   class="btn btn-circle-sm <?= !in_array($noj, $jodohkan_belum_komplit) ? 'btn-primary' : 'btn-outline-danger' ?>"
                                    onclick="getSoalById(<?= $bank->id_bank ?>, <?= $noj ?>, <?= '3' . $noj ?>, '3')"
                                    id="btn-<?= '3' . $noj ?>"><?= $noj ?>
                                 </a>
                                 <?php $noj++; endfor; ?>
-                            <a href="javascript:void(0)" class="pt-1 btn btn-oval-sm btn-outline-primary"
+                            <a href="javascript:void(0)" class="btn btn-oval-sm btn-outline-primary"
                                data-mapel="<?= $bank->bank_mapel_id ?>" data-bank="<?= $bank->id_bank ?>"
                                data-nomor="<?= $noj ?>" onclick="tambahSoalJodohkan(this)" id="btn-add-new-essai"><i
                                         class="fa fa-plus"></i> Tambah Soal Menjodohkan</a>
+                            </div>
                         </div>
                         <div class="tab-pane <?= $tab_active == '4' ? 'active' : '' ?>" id="isian">
-                            <div class="alert alert-default-success align-content-center" role="alert">
+                            <div class="alert alert-default-success py-2 px-3 small mb-2" role="alert">
                                 Soal Isian Singkat, jumlah soal seharusnya: <b><?= $bank->tampil_isian ?></b>
                             </div>
-                            <span><b>SOAL NOMOR: </b></span><br>
+                            <span class="small font-weight-bold text-muted">SOAL NOMOR:</span>
+                            <div class="ui-soal-nav-grid">
                             <?php $noi = 1;
                             $tei = !isset($jml_isian) || $jml_isian == null || $jml_isian->nomor_soal == null ? 0 : $jml_isian->nomor_soal;
                             for ($i = 0; $i < $tei; $i++) : ?>
                                 <a href="javascript:void(0)"
-                                   class="mt-1 btn btn-circle-sm <?= !in_array($noi, $isian_belum_komplit) ? 'btn-primary' : 'btn-outline-danger' ?>"
+                                   class="btn btn-circle-sm <?= !in_array($noi, $isian_belum_komplit) ? 'btn-primary' : 'btn-outline-danger' ?>"
                                    onclick="getSoalById(<?= $bank->id_bank ?>, <?= $noi ?>, <?= '4' . $noi ?>, '4')"
                                    id="btn-<?= '4' . $noi ?>"><?= $noi ?>
                                 </a>
                                 <?php $noi++; endfor; ?>
-                            <a href="javascript:void(0)" class="pt-1 btn btn-oval-sm btn-outline-primary"
+                            <a href="javascript:void(0)" class="btn btn-oval-sm btn-outline-primary"
                                data-mapel="<?= $bank->bank_mapel_id ?>" data-bank="<?= $bank->id_bank ?>"
                                data-nomor="<?= $noi ?>" onclick="tambahSoalIsian(this)" id="btn-add-new-essai"><i
                                         class="fa fa-plus"></i> Tambah Soal Isian</a>
+                            </div>
                         </div>
                         <div class="tab-pane <?= $tab_active == '5' ? 'active' : '' ?>" id="essai">
-                            <div class="alert alert-default-success align-content-center" role="alert">
+                            <div class="alert alert-default-success py-2 px-3 small mb-2" role="alert">
                                 Soal Uraian/Essai, jumlah soal seharusnya: <b><?= $bank->tampil_esai ?></b>
                             </div>
-                            <span><b>ESSAI NOMOR: </b></span><br>
+                            <span class="small font-weight-bold text-muted">ESSAI NOMOR:</span>
+                            <div class="ui-soal-nav-grid">
                             <?php $noe = 1;
                             $tes = !isset($jml_essai) || $jml_essai == null || $jml_essai->nomor_soal == null ? 0 : $jml_essai->nomor_soal;
                             for ($i = 0; $i < $tes; $i++) : ?>
                                 <a href="javascript:void(0)"
-                                   class="mt-1 btn btn-circle-sm <?= !in_array($noe, $essai_belum_komplit) ? 'btn-primary' : 'btn-outline-danger' ?>"
+                                   class="btn btn-circle-sm <?= !in_array($noe, $essai_belum_komplit) ? 'btn-primary' : 'btn-outline-danger' ?>"
                                    onclick="getSoalById(<?= $bank->id_bank ?>, <?= $noe ?>, <?= '5' . $noe ?>, '5')"
                                    id="btn-<?= '5' . $noe ?>"><?= $noe ?>
                                 </a>
                                 <?php $noe++; endfor; ?>
-                            <a href="javascript:void(0)" class="pt-1 btn btn-oval-sm btn-outline-primary"
+                            <a href="javascript:void(0)" class="btn btn-oval-sm btn-outline-primary"
                                data-mapel="<?= $bank->bank_mapel_id ?>" data-bank="<?= $bank->id_bank ?>"
                                data-nomor="<?= $noe ?>" onclick="tambahSoalEssai(this)" id="btn-add-new-essai"><i
                                         class="fa fa-plus"></i> Tambah Essai</a>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -225,30 +246,34 @@ foreach ($soal_ada as $key => $value) {
                 <span>Belum ada soal</span>
             </div>
             <div class="card my-shadow d-none" id="not-empty-soal">
-                <div class="card-header">
-                    <div class="card-title">
-                        <h6 id="nomor-soal"><b>Soal Nomor: 1</b></h6>
+                <div class="card-header ui-editor-sticky-head">
+                    <div class="card-title d-flex align-items-center" style="gap: 0.5rem;">
+                        <span class="ui-card-icon"><i class="fas fa-edit"></i></span>
+                        <h6 id="nomor-soal" class="mb-0"><b>Soal Nomor: 1</b></h6>
                     </div>
                     <div class="card-tools">
-                        <button type="submit" class="btn btn-primary btn-sm mr-1">
-                            <i class="fa fa-plus mr-1"></i>Simpan
+                        <button type="submit" class="btn btn-primary btn-sm px-3">
+                            <i class="fa fa-save mr-1"></i>Simpan Soal
                         </button>
                     </div>
                 </div>
                 <div class="card-body">
-                    <div class="soal-area mt-4">
+                    <div class="soal-area mt-2">
                         <div class="row">
-                            <div class="col-md-6" id="soal-area">
-                                <div class="form-group">
-                                    <label>Soal</label>
-                                    <textarea class="textsoal" id="textsoal"
-                                              data-id="<?= $this->security->get_csrf_hash() ?>"
-                                              data-name="<?= $this->security->get_csrf_token_name() ?>" name="soal"
-                                              placeholder="Tulis soal disini"
-                                              style="width:100%;"></textarea>
+                            <div class="col-md-6 mb-3 mb-md-0" id="soal-area">
+                                <div class="ui-editor-paper">
+                                    <div class="form-group mb-0">
+                                        <label class="font-weight-bold">Pertanyaan / Soal</label>
+                                        <textarea class="textsoal" id="textsoal"
+                                                  data-id="<?= $this->security->get_csrf_hash() ?>"
+                                                  data-name="<?= $this->security->get_csrf_token_name() ?>" name="soal"
+                                                  placeholder="Tulis soal disini"
+                                                  style="width:100%;"></textarea>
+                                    </div>
                                 </div>
                             </div>
                             <div class="col-md-6" id="jawaban-area">
+                                <div class="ui-editor-paper">
                                 <?php
                                 $opsis [''] = 'Pilih Jawaban Benar :';
                                 $opsis ['a'] = 'A';
@@ -319,6 +344,7 @@ foreach ($soal_ada as $key => $value) {
                                                   disabled="disabled">
 										</textarea>
                                     </div>
+                                </div>
                                 </div>
                             </div>
                         </div>

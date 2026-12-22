@@ -47,65 +47,63 @@ $cols_name = ["PG", "PK", "JOD", "IS", "ES"];
                     <h6 class="card-title"><?= $subjudul ?></h6>
                 </div>
                 <div class="card-body">
-                    <div class="row">
-                        <?php $dnone = $kelas_selected == null ? 'class="d-none"' : ''; ?>
-                        <div class="col-md-4" id="by-kelas">
-                            <div class="input-group">
-                                <div class="input-group-prepend w-30">
-                                    <span class="input-group-text">Kelas</span>
+                    <div class="ui-sub-toolbar">
+                        <div class="ui-sub-toolbar-group" style="flex: 1 1 420px;">
+                            <?php $dnone = $kelas_selected == null ? 'class="d-none"' : ''; ?>
+                            <div id="by-kelas" style="min-width: 190px; flex: 1 1 190px;">
+                                <div class="input-group">
+                                    <div class="input-group-prepend">
+                                        <span class="input-group-text">Kelas</span>
+                                    </div>
+                                    <?php
+                                    echo form_dropdown('kelas', $kelas, $kelas_selected, 'id="kelas" class="form-control"'); ?>
                                 </div>
-                                <?php
-                                echo form_dropdown('kelas', $kelas, $kelas_selected, 'id="kelas" class="form-control"'); ?>
+                            </div>
+                            <div style="min-width: 220px; flex: 1.4 1 220px;">
+                                <div class="input-group">
+                                    <div class="input-group-prepend">
+                                        <span class="input-group-text">Jadwal</span>
+                                    </div>
+                                    <?php
+                                    echo form_dropdown('jadwal', $jadwal, $jadwal_selected, 'id="jadwal" class="form-control"'); ?>
+                                </div>
                             </div>
                         </div>
-                        <div class="col-md-4 mb-3">
-                            <div class="input-group">
-                                <div class="input-group-prepend w-30">
-                                    <span class="input-group-text">Jadwal</span>
-                                </div>
-                                <?php
-                                echo form_dropdown('jadwal', $jadwal, $jadwal_selected, 'id="jadwal" class="form-control"'); ?>
-                            </div>
-                        </div>
-                        <?php
-                        $isShow = count($siswas) > 0 ? '' : ' d-none';
-                        ?>
-                        <div class="col-md-4 mb-3">
-                            <div class="row">
-                                <button type="button" id="import-essai"
-                                        class="btn btn-info align-text-bottom btn-disabled col-5"
-                                        data-toggle="tooltip"
-                                        title="Input nilai manual">
-                                    <i class="fa fa-pencil ml-1 mr-1"></i> Input Nilai
-                                </button>
-                                <div class="col-1"></div>
-                                <button type="button" id="mark-all"
-                                        class="btn btn-success align-text-bottom btn-disabled col-6"
-                                        data-toggle="tooltip"
-                                        title="Tandai semua siswa sudah dikoreksi" disabled>
-                                    <i class="fa fa-check ml-1 mr-1"></i> Tandai semua
-                                </button>
-                            </div>
+                        <?php $isShow = count($siswas) > 0 ? '' : ' d-none'; ?>
+                        <div class="ui-sub-toolbar-group">
+                            <button type="button" id="import-essai"
+                                    class="btn btn-info btn-sm btn-disabled"
+                                    data-toggle="tooltip"
+                                    title="Input nilai manual">
+                                <i class="fa fa-pencil"></i> Input Nilai
+                            </button>
+                            <button type="button" id="mark-all"
+                                    class="btn btn-success btn-sm btn-disabled"
+                                    data-toggle="tooltip"
+                                    title="Tandai semua siswa sudah dikoreksi" disabled>
+                                <i class="fa fa-check"></i> Tandai semua
+                            </button>
                         </div>
                     </div>
-                    <hr>
-                    <div class="float-right row <?= $dnone ?>" id="group-export">
+                    <div class="d-flex flex-wrap align-items-center justify-content-end mb-3 <?= $dnone == '' ? '' : 'd-none' ?>" id="group-export" style="gap: 0.65rem;">
                         <?php if (isset($convert)) : ?>
-                            <button type="button" id="rollback" class="btn btn-warning align-text-bottom">
-                                <i class="fa fa-undo ml-1 mr-1"></i> Nilai Asli
+                            <button type="button" id="rollback" class="btn btn-warning btn-sm">
+                                <i class="fa fa-undo"></i> Nilai Asli
                             </button>
                         <?php else: ?>
-                            <button type="button" class="btn btn-danger align-text-bottom"
+                            <button type="button" class="btn btn-danger btn-sm"
                                     data-toggle="modal" data-target="#perbaikanModal">
-                                <i class="fa fa-balance-scale-right ml-1 mr-1"></i> Katrol
+                                <i class="fa fa-balance-scale-right"></i> Katrol
                             </button>
                         <?php endif; ?>
-                        <input style="width: 24px; height: 24px" class="m-1" id="nilai-detail" type="checkbox" checked>
-                        <label for="nilai-detail" class="mt-1 mr-1">Detail</label>
-                        <button type="button" id="download-excel" class="btn btn-success align-text-bottom mr-2"
+                        <label for="nilai-detail" class="d-inline-flex align-items-center mb-0 small font-weight-bold text-muted" style="gap: 0.35rem; cursor: pointer;">
+                            <input style="width: 18px; height: 18px" id="nilai-detail" type="checkbox" checked>
+                            <span>Detail PG</span>
+                        </label>
+                        <button type="button" id="download-excel" class="btn btn-success btn-sm"
                                 data-toggle="tooltip"
                                 title="Download Excel">
-                            <i class="fa fa-file-excel ml-1 mr-1"></i> Ekspor Excel
+                            <i class="fa fa-file-excel"></i> Ekspor Excel
                         </button>
                     </div>
                     <?php
@@ -129,6 +127,7 @@ $cols_name = ["PG", "PK", "JOD", "IS", "ES"];
                         </div>
                         <div <?= $dnone ?>>
                             <?= form_open('', array('id' => 'koreksi-semua')) ?>
+                            <div class="table-responsive ui-table-scroll">
                             <table class="w-100" id="table-status" data-cols-width="<?= $colWidth ?>">
                                 <tr>
                                     <td colspan="2">Mata Pelajaran</td>
@@ -420,6 +419,7 @@ $cols_name = ["PG", "PK", "JOD", "IS", "ES"];
 
                                     <?php $no++; endforeach; ?>
                             </table>
+                            </div>
                             <?= form_close() ?>
                         </div>
                     <?php endif; ?>

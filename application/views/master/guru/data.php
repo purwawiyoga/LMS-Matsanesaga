@@ -64,86 +64,69 @@ function sortByPosition($a, $b)
                             <?php foreach ($gurus as $guru):
                                 $mapels_guru = json_decode(json_encode(unserialize($guru->mapel_kelas ?? '')));
                                 $ekstras_guru = json_decode(json_encode(unserialize($guru->ekstra_kelas ?? ''))); ?>
-                                <tr role="row" class="col-md-6 col-xl-4 p-0 d-flex align-items-stretch">
+                                <tr role="row" class="col-md-6 col-xl-4 d-flex align-items-stretch">
                                     <td class="sorting_1 flex-fill">
-                                        <div class="card card-primary card-outline m-0">
-                                            <div class="card-body d-flex flex-column justify-content-between">
-                                                <div class="media mb-3">
-                                                    <img class="d-flex mr-3 rounded-circle img-thumbnail thumb-lg"
-                                                         src="<?= base_url().$guru->foto ?>" alt="foto"/>
-                                                    <div class="media-body overflow-hidden">
-                                                        <p class="card-text mb-0 text-xs"><?= $guru->nip ?></p>
-                                                        <h6 class="card-text mb-0"><?= $guru->nama_guru ?></h6>
-                                                        <p class="card-text"><?= $guru->level . ' ' . $guru->nama_kelas ?></p>
-                                                        <?php
-                                                        $stts = '';
-                                                        $badge = '';
-                                                        if ($guru->status) {
-                                                            $stts = 'Aktif';
-                                                            $badge = 'badge-success';
-                                                        } else {
-                                                            $stts = 'Nonaktif';
-                                                            $badge = 'badge-danger';
-                                                        } ?>
-                                                        <span class="badge badge-btn <?= $badge ?>"><?= $stts ?></span>
+                                        <div class="ui-bento-item-card <?= $guru->status ? 'tone-primary' : 'tone-muted' ?> h-100">
+                                            <div class="ui-bento-item-body d-flex flex-column justify-content-between">
+                                                <div>
+                                                    <div class="d-flex align-items-center mb-3" style="gap: 0.85rem;">
+                                                        <img class="ui-guru-avatar"
+                                                             src="<?= base_url() . $guru->foto ?>"
+                                                             onerror="this.onerror=null;this.src='<?= base_url('assets/img/user.jpg') ?>';"
+                                                             alt="foto"/>
+                                                        <div class="min-width-0 flex-fill">
+                                                            <div class="ui-mono small text-muted mb-0" style="font-size: 0.72rem;"><?= $guru->nip ?: '-' ?></div>
+                                                            <h6 class="font-weight-bold mb-1" style="line-height: 1.25; color: var(--ui-text);"><?= $guru->nama_guru ?></h6>
+                                                            <div class="d-flex flex-wrap align-items-center" style="gap: 0.3rem;">
+                                                                <?php if (trim(($guru->level ?? '') . ' ' . ($guru->nama_kelas ?? '')) !== ''): ?>
+                                                                    <span class="badge badge-primary"><?= trim($guru->level . ' ' . $guru->nama_kelas) ?></span>
+                                                                <?php endif; ?>
+                                                                <?php if ($guru->status): ?>
+                                                                    <span class="badge badge-success">Aktif</span>
+                                                                <?php else: ?>
+                                                                    <span class="badge badge-danger">Nonaktif</span>
+                                                                <?php endif; ?>
+                                                            </div>
+                                                        </div>
                                                     </div>
+                                                    <?php if ($mapels_guru != null || $ekstras_guru != null): ?>
+                                                        <div class="small font-weight-bold text-uppercase text-muted mb-2" style="font-size: 0.68rem;">Pengampu</div>
+                                                        <div class="d-flex flex-column mb-3" style="gap: 0.4rem;">
+                                                            <?php foreach ((array)$mapels_guru as $mapel) : ?>
+                                                                <div class="ui-guru-mapel-item">
+                                                                    <div class="small font-weight-bold" style="color: var(--ui-text);"><?= $mapel->nama_mapel ?></div>
+                                                                    <div class="d-flex flex-wrap" style="gap: 0.25rem;">
+                                                                        <?php foreach ((array)$mapel->kelas_mapel as $kls_mpl): ?>
+                                                                            <?php if (isset($kelass[$kls_mpl->kelas])): ?>
+                                                                                <span class="badge badge-light border"><?= $kelass[$kls_mpl->kelas]->nama_kelas ?></span>
+                                                                            <?php endif; ?>
+                                                                        <?php endforeach; ?>
+                                                                    </div>
+                                                                </div>
+                                                            <?php endforeach; ?>
+                                                            <?php foreach ((array)$ekstras_guru as $ekstra) : ?>
+                                                                <div class="ui-guru-mapel-item">
+                                                                    <div class="small font-weight-bold" style="color: var(--ui-text);"><?= $ekstra->nama_ekstra ?></div>
+                                                                    <div class="d-flex flex-wrap" style="gap: 0.25rem;">
+                                                                        <?php foreach ((array)$ekstra->kelas_ekstra as $kls_eks): ?>
+                                                                            <?php if (isset($kelass[$kls_eks->kelas])): ?>
+                                                                                <span class="badge badge-light border"><?= $kelass[$kls_eks->kelas]->nama_kelas ?></span>
+                                                                            <?php endif; ?>
+                                                                        <?php endforeach; ?>
+                                                                    </div>
+                                                                </div>
+                                                            <?php endforeach; ?>
+                                                        </div>
+                                                    <?php endif; ?>
                                                 </div>
-                                                <?php if ($mapels_guru != null || $ekstras_guru != null): ?>
-                                                    <div>
-                                                        <span>Pengampu:</span>
-                                                        <table class="table table-bordered">
-                                                            <tr>
-                                                                <th class="text-center">No.</th>
-                                                                <th class="text-center">Mata Pelajaran</th>
-                                                                <th class="text-center">Kelas</th>
-                                                            </tr>
-                                                            <?php
-                                                            $nn = 1;
-                                                            foreach ($mapels_guru as $mapel) :
-                                                                $all_kelas_mapel = $mapel->kelas_mapel;
-                                                                $kls_guru_mapel = '';
-                                                                foreach ($all_kelas_mapel as $kls_mpl) {
-                                                                    if (isset($kelass[$kls_mpl->kelas])) $kls_guru_mapel .= '<span class="badge badge-light border">' . $kelass[$kls_mpl->kelas]->nama_kelas . '</span> ';
-                                                                }
-                                                                ?>
-                                                                <tr>
-                                                                    <td class="text-center"><?= $nn ?></td>
-                                                                    <td><?= $mapel->nama_mapel ?></td>
-                                                                    <td class="text-center">
-                                                                        <?= $kls_guru_mapel ?>
-                                                                    </td>
-                                                                </tr>
-                                                                <?php $nn++; endforeach; ?>
-                                                            <?php
-                                                            foreach ($ekstras_guru as $ekstra) :
-                                                                $all_kelas_ekstra = $ekstra->kelas_ekstra;
-                                                                $kls_guru_ekstra = '';
-                                                                foreach ($all_kelas_ekstra as $kls_eks) {
-                                                                    if (isset($kelass[$kls_eks->kelas])) $kls_guru_ekstra .= '<span class="badge badge-light border">' . $kelass[$kls_eks->kelas]->nama_kelas . '</span> ';
-                                                                }
-                                                                ?>
-                                                                <tr>
-                                                                    <td class="text-center"><?= $nn ?></td>
-                                                                    <td><?= $ekstra->nama_ekstra ?></td>
-                                                                    <td class="text-center">
-                                                                        <?= $kls_guru_ekstra ?>
-                                                                    </td>
-                                                                </tr>
-                                                                <?php $nn++; endforeach; ?>
-                                                        </table>
-                                                    </div>
-                                                <?php endif; ?>
-                                                <div class="row mt-auto">
-                                                    <a href="<?= base_url('dataguru/edit/' . $guru->id_guru) ?>"
-                                                       class="btn btn-sm btn-outline-primary"><i
-                                                                class="fa fa-pencil"></i> Profile</a>
-                                                    <a href="<?= base_url('dataguru/editJabatan/' . $guru->id_guru) ?>"
-                                                       class="btn btn-sm btn-outline-primary ml-1"><i
-                                                                class="fa fa-pencil"></i> Jabatan</a>
-                                                    <button onclick="hapus('<?= $guru->id_guru ?>')"
-                                                            class="btn btn-sm btn-outline-danger ml-auto"><i
-                                                                class="fa fa-trash"></i></button>
-                                                </div>
+                                            </div>
+                                            <div class="ui-bento-item-foot d-flex align-items-center" style="gap: 0.4rem;">
+                                                <a href="<?= base_url('dataguru/edit/' . $guru->id_guru) ?>"
+                                                   class="btn btn-sm btn-default"><i class="fa fa-pencil"></i> Profile</a>
+                                                <a href="<?= base_url('dataguru/editJabatan/' . $guru->id_guru) ?>"
+                                                   class="btn btn-sm btn-primary"><i class="fa fa-briefcase"></i> Jabatan</a>
+                                                <button onclick="hapus('<?= $guru->id_guru ?>')"
+                                                        class="btn btn-sm btn-danger ml-auto" title="Hapus Guru"><i class="fa fa-trash"></i></button>
                                             </div>
                                         </div>
                                     </td>

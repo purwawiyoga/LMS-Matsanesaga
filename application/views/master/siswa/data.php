@@ -29,11 +29,11 @@
                 </div>
                 <div class="card-body">
                     <div class="dataTables_wrapper dt-bootstrap4 no-footer">
-                        <div class="row">
-                            <div class="col-sm-12 col-md-6">
-                                <div class="dataTables_length">
-                                    <label>Show
-                                        <select id="users_length" aria-controls="users" class="custom-select custom-select-sm form-control form-control-sm">
+                        <div class="ui-sub-toolbar">
+                            <div class="ui-sub-toolbar-group" style="flex: 1 1 320px;">
+                                <div class="dataTables_length d-inline-flex align-items-center">
+                                    <label class="mb-0 small font-weight-bold text-muted d-inline-flex align-items-center" style="gap: 0.4rem;">Show
+                                        <select id="users_length" aria-controls="users" class="custom-select custom-select-sm form-control form-control-sm" style="width: 72px;">
                                             <option value="10">10</option>
                                             <option value="25">25</option>
                                             <option value="50">50</option>
@@ -41,61 +41,55 @@
                                         </select>
                                     </label>
                                 </div>
-                            </div>
-                            <div class="col-sm-12 col-md-6">
-                                <div class="dataTables_filter">
-                                    <button id="btn-clear" type="button" class="btn btn-sm btn-light m-0" data-toggle="tooltip" title="hapus pencarian" disabled="disabled">
-                                        <i class="fa fa-times"></i>
-                                    </button>
-                                    <label>
-                                        <input id="input-search" type="search" class="form-control form-control-sm" placeholder="" aria-controls="users">
-                                    </label>
-                                    <button id="btn-search" type="button" class="btn btn-sm btn-light" data-toggle="tooltip" title="Cari" onclick="applySearch()" disabled="disabled">
+                                <div class="d-inline-flex align-items-center" style="gap: 0.35rem;">
+                                    <div class="ui-search-wrap">
+                                        <i class="fas fa-search ui-search-icon"></i>
+                                        <input id="input-search" type="search" class="form-control form-control-sm" placeholder="Cari nama / NIS / NISN..." aria-controls="users">
+                                    </div>
+                                    <button id="btn-search" type="button" class="btn btn-sm btn-primary" data-toggle="tooltip" title="Cari" onclick="applySearch()" disabled="disabled">
                                         <i class="fa fa-search"></i>
                                     </button>
+                                    <button id="btn-clear" type="button" class="btn btn-sm btn-default" data-toggle="tooltip" title="Hapus pencarian" disabled="disabled">
+                                        <i class="fa fa-times"></i>
+                                    </button>
                                 </div>
                             </div>
-                        </div>
-                        <div class="row">
-                            <div class="col-12 mb-2 d-flex flex-row justify-content-between">
-                                <!--
-                                <button id="hapusterpilih" onclick="bulk_delete()" type="button" class="btn btn-danger" data-toggle="tooltip" title="Hapus Terpilh" disabled="disabled">
-                                    <i class="far fa-trash-alt"></i>
-                                </button>
-                                -->
-                                <div class="dropdown">
-                                    <button id="dropdown-btn" class="btn btn-danger dropdown-toggle" type="button" data-toggle="dropdown" aria-expanded="false" disabled="disabled">
-                                        Aksi
-                                    </button>
-                                    <div id="dropdown-action" class="dropdown-menu">
-                                        <a class="dropdown-item" id="pindah" href="#">Set sebagai PINDAH</a>
-                                        <a class="dropdown-item" id="keluar" href="#">Set sebagai KELUAR</a>
-                                        <a class="dropdown-item" id="hapus" href="#">HAPUS</a>
-                                    </div>
-                                </div>
-                                <div class="d-flex flex-row align-items-center">
-                                    <span>Filter </span>
-                                    <select id="users-filter" class="ml-2 form-control form-control-sm">
+                            <div class="ui-sub-toolbar-group">
+                                <div class="d-flex flex-row align-items-center" style="gap: 0.4rem;">
+                                    <span class="small font-weight-bold text-muted">Status:</span>
+                                    <select id="users-filter" class="form-control form-control-sm" style="min-width: 130px;">
                                         <option value="1">Aktif</option>
                                         <option value="5">Tanpa Kelas</option>
                                         <option value="3">Pindah</option>
                                         <option value="4">Keluar</option>
                                     </select>
                                 </div>
+                                <div class="dropdown">
+                                    <button id="dropdown-btn" class="btn btn-danger btn-sm dropdown-toggle" type="button" data-toggle="dropdown" aria-expanded="false" disabled="disabled">
+                                        Aksi Massal
+                                    </button>
+                                    <div id="dropdown-action" class="dropdown-menu dropdown-menu-right">
+                                        <a class="dropdown-item" id="pindah" href="#">Set sebagai PINDAH</a>
+                                        <a class="dropdown-item" id="keluar" href="#">Set sebagai KELUAR</a>
+                                        <a class="dropdown-item text-danger" id="hapus" href="#">HAPUS</a>
+                                    </div>
+                                </div>
                             </div>
+                        </div>
+                        <div class="row">
                             <div class="col-12 mb-3">
                                 <?= form_open('datasiswa/delete', array('id' => 'bulk')); ?>
-                                <div class="table-responsive">
+                                <div class="table-responsive ui-table-scroll">
                                     <table id="table-siswa" class="w-100 table table-md table-striped table-bordered table-hover">
                                         <thead>
                                         <tr>
-                                            <th height="50" class="align-middle text-center p-0">
+                                            <th height="46" class="align-middle text-center p-0" style="width: 44px;">
                                                 <input class="select_all" type="checkbox">
                                             </th>
-                                            <th class="align-middle text-center p-0">No.</th>
-                                            <th class="align-middle">NAMA & KELAS</th>
-                                            <th class="align-middle">NIS & NISN</th>
-                                            <th class="align-middle text-center p-0">Aksi</th>
+                                            <th class="align-middle text-center p-0" style="width: 52px;">No.</th>
+                                            <th class="align-middle">NAMA &amp; KELAS</th>
+                                            <th class="align-middle">NIS &amp; NISN</th>
+                                            <th class="align-middle text-center p-0" style="width: 96px;">Aksi</th>
                                         </tr>
                                         </thead>
                                         <tbody id="table-body">
@@ -104,9 +98,9 @@
                                 </div>
                                 <?= form_close() ?>
                             </div>
-                            <div class="col-12">
-                                <nav aria-label="Page navigation" class="float-right">
-                                    <ul class="pagination" id="pagination"></ul>
+                            <div class="col-12 d-flex justify-content-end">
+                                <nav aria-label="Page navigation">
+                                    <ul class="pagination mb-0" id="pagination"></ul>
                                 </nav>
                             </div>
                         </div>
@@ -521,29 +515,31 @@
 
         if (data.lists.length > 0) {
             $.each(data.lists, function (idx, siswa) {
-                const kls = siswa.nama_kelas != null ? '<span class="badge badge-info">'+siswa.nama_kelas+'</span>' : '';
+                const kls = siswa.nama_kelas != null ? '<span class="badge badge-primary mr-1">'+siswa.nama_kelas+'</span>' : '';
                 const status = siswa.aktif == "0" ? '<span class="badge badge-danger">Nonaktif</span>' : '<span class="badge badge-success">Aktif</span>';
                 html += '<tr>' +
                     '   <td class="text-center align-middle">' +
                     '       <input name="checked[]" class="check" value="'+siswa.id_siswa+'" type="checkbox">' +
                     '   </td>' +
-                    '   <td class="text-center align-middle">'+ Number((perPage * (currentPage - 1)) + (idx + 1)) +'</td>' +
+                    '   <td class="text-center align-middle ui-mono">'+ Number((perPage * (currentPage - 1)) + (idx + 1)) +'</td>' +
                     '   <td>' +
-                    '       <div class="media d-flex h-100">' +
-                    '           <img class="avatar img-circle justify-content-center align-self-center"' +
-                    '                src="'+base_url+siswa.foto+'" width="50" height="50" alt="User Image"> ' +
-                    '           <div class="media-body ml-2 justify-content-center align-self-center">'+siswa.nama+'<br>' + kls +
-                    '               <span class="badge badge-info mr-1">'+siswa.jenis_kelamin+'</span>' + status +
+                    '       <div class="media d-flex align-items-center" style="gap: 0.7rem;">' +
+                    '           <img class="avatar img-circle" style="width: 44px; height: 44px; object-fit: cover; border: 2px solid var(--ui-surface); box-shadow: 0 0 0 1.5px var(--ui-primary-ring); flex-shrink: 0;"' +
+                    '                src="'+base_url+siswa.foto+'" width="44" height="44" alt="Foto Siswa"> ' +
+                    '           <div class="media-body min-width-0">' +
+                    '               <div class="font-weight-bold mb-1" style="line-height: 1.25;">'+siswa.nama+'</div>' +
+                    '               <div class="d-flex flex-wrap align-items-center" style="gap: 0.25rem;">' + kls +
+                    '               <span class="badge badge-light border">'+siswa.jenis_kelamin+'</span>' + status + '</div>' +
                     '           </div>' +
                     '       </div>' +
                     '   </td>' +
-                    '   <td class=" align-middle">' +
-                    '       <span class="badge badge-light">'+siswa.nis+'</span><br>' +
-                    '       <span class="badge badge-light">'+siswa.nisn+'</span>' +
+                    '   <td class="align-middle">' +
+                    '       <div class="ui-mono small font-weight-bold">NIS: '+siswa.nis+'</div>' +
+                    '       <div class="ui-mono small text-muted">NISN: '+siswa.nisn+'</div>' +
                     '   </td>' +
-                    '   <td class=" align-middle">' +
+                    '   <td class="align-middle">' +
                     '       <div class="text-center">' +
-                    '           <a class="btn btn-xs btn-warning" href="'+base_url+'datasiswa/edit/'+siswa.id_siswa+'">' +
+                    '           <a class="btn btn-sm btn-warning" href="'+base_url+'datasiswa/edit/'+siswa.id_siswa+'">' +
                     '               <i class="fa fa-pencil-alt"></i> Edit' +
                     '           </a>' +
                     '       </div>' +

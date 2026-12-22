@@ -588,6 +588,73 @@
     return result;
   };
 
+  function initSubpagePolish() {
+    var wrapper = document.querySelector('.content-wrapper');
+    if (!wrapper) return;
+
+    // 1. Auto-inject breadcrumb eyebrow into Mini Deep Royal Banner on sub-pages
+    if (!document.body.classList.contains('siswa-modern-shell') && !wrapper.querySelector('.ed-bento-shell')) {
+      var header = wrapper.querySelector(':scope > section.content-header');
+      var h1 = header ? header.querySelector('h1') : null;
+      if (h1 && !header.querySelector('.ui-subpage-crumb')) {
+        var activeLink = document.querySelector('#tree-menus a.nav-link.active');
+        var groupLabel = '';
+        var activeLabel = '';
+        if (activeLink) {
+          var pEl = activeLink.querySelector('p');
+          activeLabel = pEl ? pEl.textContent.trim() : activeLink.textContent.trim();
+          var parentTree = activeLink.closest('.has-treeview');
+          if (parentTree) {
+            var parentP = parentTree.querySelector(':scope > a p');
+            if (parentP) groupLabel = parentP.textContent.trim();
+          }
+        }
+        var crumb = document.createElement('div');
+        crumb.className = 'ui-subpage-crumb';
+        var html = '<span class="ui-crumb-dot"></span>';
+        if (groupLabel && groupLabel !== activeLabel) {
+          html += '<span>' + groupLabel.replace(/[<>]/g, '') + '</span><i class="fas fa-chevron-right"></i>';
+        }
+        if (activeLabel) {
+          html += '<span>' + activeLabel.replace(/[<>]/g, '') + '</span>';
+        } else {
+          html += '<span>Portal Akademik</span>';
+        }
+        crumb.innerHTML = html;
+        if (h1.parentNode) {
+          h1.parentNode.insertBefore(crumb, h1);
+        }
+      }
+    }
+
+    // 2. Auto-wrap wide tables in smooth horizontal scroll guard (skip print/editor/guru-grid)
+    var tables = wrapper.querySelectorAll('section.content .card-body table.table');
+    for (var i = 0; i < tables.length; i++) {
+      var tbl = tables[i];
+      if (tbl.id === 'list-guru') continue;
+      if (tbl.closest('.table-responsive, #for-siswa, [id*="print"], page, .note-editor, .modal')) continue;
+      var scroller = document.createElement('div');
+      scroller.className = 'table-responsive ui-table-scroll';
+      tbl.parentNode.insertBefore(scroller, tbl);
+      scroller.appendChild(tbl);
+    }
+
+    // 3. Global safe avatar fallback across sub-pages
+    var imgs = wrapper.querySelectorAll('img.avatar, img.img-thumbnail, img.img-circle, img.ui-guru-avatar');
+    for (var k = 0; k < imgs.length; k++) {
+      (function (img) {
+        if (img.getAttribute('data-fallback-bound')) return;
+        img.setAttribute('data-fallback-bound', '1');
+        img.addEventListener('error', function () {
+          if (img.getAttribute('data-fallback-done')) return;
+          img.setAttribute('data-fallback-done', '1');
+          var base = (typeof window.base_url === 'string' ? window.base_url : '/');
+          img.src = base + 'assets/img/user.jpg';
+        });
+      })(imgs[k]);
+    }
+  }
+
   // Expose public API
   window.GarudaUI = {
     theme: theme,
@@ -599,7 +666,8 @@
     initCopyToken: initCopyToken,
     initClassScheduleSwitcher: initClassScheduleSwitcher,
     initMiniCalendar: initMiniCalendar,
-    initDashboardChart: initDashboardChart
+    initDashboardChart: initDashboardChart,
+    initSubpagePolish: initSubpagePolish
   };
 
   // Immediate theme sync
@@ -616,6 +684,7 @@
     initClassScheduleSwitcher();
     initMiniCalendar();
     initDashboardChart();
+    initSubpagePolish();
     // Refresh live schedule highlight every 60s
     setInterval(function () {
       highlightActiveSchedule(document);
