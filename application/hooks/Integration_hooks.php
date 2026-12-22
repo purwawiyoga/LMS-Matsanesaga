@@ -108,8 +108,9 @@ class Integration_hooks
 
         if ($CI->ion_auth->in_group('siswa')) {
             $ssoActive = (bool) $CI->session->userdata('cbt_sso_active');
+            $ssoMode = strtolower(trim((string) ($CI->session->userdata('cbt_sso_mode') ?? '')));
 
-            return $this->enforceStudentScope($model, $userId, $ssoActive, $class, $method, $segments);
+            return $this->enforceStudentScope($model, $userId, $ssoActive, $class, $method, $segments, $ssoMode);
         }
 
         return true;
@@ -415,7 +416,8 @@ class Integration_hooks
         bool $ssoActive,
         string $class,
         string $method,
-        array $segments
+        array $segments,
+        string $ssoMode = ''
     ): bool {
         $studentScope = $model->getAllowedScheduleIdsForStudentUser($userId);
         if (! $ssoActive && ! $studentScope['is_linked']) {
@@ -423,6 +425,32 @@ class Integration_hooks
         }
 
         if ($class === 'sso' || ($class === 'auth' && $method === 'logout')) {
+            return true;
+        }
+
+        if ($ssoMode === 'lms') {
+            if ($class === 'dashboard') {
+                return true;
+            }
+
+            if ($class !== 'siswa') {
+                return $this->abortForbidden('Akses halaman non-siswa dinonaktifkan.', false);
+            }
+
+            $allowedJadwalIds = $studentScope['allowed_jadwal_ids'];
+            $examMethods = ['konfirmasi', 'penilaian', 'validasisiswa', 'loadnomorsoal', 'savejawaban', 'selesaiujian'];
+            if (in_array($method, $examMethods, true)) {
+                $targetJadwalIds = $this->extractIdsFromRequest(['jadwal', 'id_jadwal'], null);
+                if (in_array($method, ['konfirmasi', 'penilaian'], true) && is_numeric($segments[3] ?? null)) {
+                    $targetJadwalIds[] = (int) $segments[3];
+                }
+                foreach (array_values(array_unique($targetJadwalIds)) as $jid) {
+                    if ($jid > 0 && ! in_array($jid, $allowedJadwalIds, true)) {
+                        return $this->abortForbidden('Anda tidak terdaftar pada jadwal ujian ini.', false);
+                    }
+                }
+            }
+
             return true;
         }
 

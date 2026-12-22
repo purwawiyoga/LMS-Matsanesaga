@@ -119,6 +119,12 @@
         {'name': 'LOGOUT', 'link': '', 'icon': 'fas fa-sign-out-alt', 'cbt': '1'},
     ];
 
+    <?php $serverSsoMode = strtolower(trim((string) ($this->session->userdata('cbt_sso_mode') ?? ''))); ?>
+    <?php if ($serverSsoMode === 'lms'): ?>
+    localStorage.setItem('garudaCBT.login', '0');
+    <?php elseif ($serverSsoMode === 'cbt'): ?>
+    localStorage.setItem('garudaCBT.login', '1');
+    <?php endif; ?>
     const isLogin = localStorage.getItem('garudaCBT.login')
     const isCbtMode = isLogin ? isLogin === '1' : false
     let htmlMenu = '';

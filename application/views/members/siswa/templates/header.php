@@ -199,6 +199,12 @@ $body_mode_class = $is_exam ? 'is-cbt-exam' : 'siswa-has-bottom-nav';
     </nav>
 
     <script type="text/javascript">
+        <?php $serverSsoMode = strtolower(trim((string) ($this->session->userdata('cbt_sso_mode') ?? ''))); ?>
+        <?php if ($serverSsoMode === 'lms'): ?>
+        localStorage.setItem('garudaCBT.login', '0');
+        <?php elseif ($serverSsoMode === 'cbt'): ?>
+        localStorage.setItem('garudaCBT.login', '1');
+        <?php endif; ?>
         const isLogin = localStorage.getItem('garudaCBT.login');
         const isCbtMode = isLogin ? isLogin === '1' : false;
         if (isCbtMode) {

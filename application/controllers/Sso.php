@@ -142,6 +142,11 @@ class Sso extends CI_Controller
         $role = trim((string) ($decoded['role'] ?? ''));
         $workspaceEventId = trim((string) ($decoded['workspace_event_id'] ?? ''));
 
+        $isPortalLaunch = in_array($eventSource, ['portal_lms', 'portal_cbt'], true);
+        if ($isPortalLaunch) {
+            return $this->launchPortal($model, $session, $ionAuthModel, $decoded, $eventSource, $workspaceEventId, $role, $enabledParticipants);
+        }
+
         if (
             ! in_array($eventSource, $enabledSources, true)
             || ! in_array($audienceType, $enabledAudiences, true)
@@ -232,6 +237,7 @@ class Sso extends CI_Controller
 
         $session->set_userdata([
             'cbt_sso_active' => true,
+            'cbt_sso_mode' => 'cbt',
             'cbt_sso_role' => 'student',
             'cbt_sso_event_source' => (string) $event['event_source'],
             'cbt_sso_workspace_event_id' => (string) $event['workspace_event_id'],
@@ -307,6 +313,7 @@ class Sso extends CI_Controller
 
         $session->set_userdata([
             'cbt_sso_active' => true,
+            'cbt_sso_mode' => 'cbt',
             'cbt_sso_role' => 'teacher',
             'cbt_sso_event_source' => (string) $event['event_source'],
             'cbt_sso_workspace_event_id' => (string) $event['workspace_event_id'],
@@ -315,6 +322,187 @@ class Sso extends CI_Controller
         ]);
 
         return $this->redirectTarget('cbtbanksoal');
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     * @param array<int, string> $enabledParticipants
+     */
+    private function launchPortal(
+        Integration_model $model,
+        object $session,
+        object $ionAuthModel,
+        array $payload,
+        string $eventSource,
+        string $workspaceEventId,
+        string $role,
+        array $enabledParticipants
+    ): bool {
+        $mode = $eventSource === 'portal_lms' ? 'lms' : 'cbt';
+
+        if (! in_array($role, ['student', 'teacher', 'admin'], true)) {
+            return $this->abortError(422, 'Peran SSO portal tidak didukung.');
+        }
+
+        if ($role === 'student') {
+            $participantType = trim((string) ($payload['participant_type'] ?? ''));
+            $workspaceParticipantId = trim((string) ($payload['workspace_participant_id'] ?? ''));
+            $participantCode = trim((string) ($payload['participant_code'] ?? ''));
+
+            if (! in_array($participantType, $enabledParticipants, true) || $workspaceParticipantId === '') {
+                return $this->abortError(422, 'Tipe peserta SSO portal tidak didukung.');
+            }
+
+            $studentLink = $model->findStudentLinkByParticipant($participantType, $workspaceParticipantId);
+            if ($studentLink === null && preg_match('/^\d{10}$/', $participantCode) === 1) {
+                $siswaByNisn = $model->fetchOne(
+                    'SELECT id_siswa FROM master_siswa WHERE nisn = ? LIMIT 1',
+                    [$participantCode]
+                );
+                if ($siswaByNisn !== null) {
+                    $studentLink = $model->findStudentLinkBySiswaId((int) $siswaByNisn['id_siswa']);
+                }
+            }
+
+            if ($studentLink === null || (int) ($studentLink['is_active'] ?? 0) !== 1) {
+                return $this->abortError(403, 'Tautan peserta LMS/CBT tidak ditemukan atau tidak aktif. Hubungi admin sekolah.');
+            }
+
+            if ((int) ($studentLink['is_temporary'] ?? 0) === 1 && ! empty($studentLink['expires_at'])) {
+                $expiresTs = $this->parseDateTimeTimestamp((string) $studentLink['expires_at']);
+                if ($expiresTs === null || $this->currentTimestamp() > $expiresTs) {
+                    return $this->abortError(403, 'Akses sementara peserta sudah berakhir.');
+                }
+            }
+
+            $idSiswa = (int) $studentLink['id_siswa'];
+            $siswa = $model->fetchOne(
+                'SELECT id_siswa, nisn, username, nama FROM master_siswa WHERE id_siswa = ? LIMIT 1',
+                [$idSiswa]
+            );
+            if ($siswa === null) {
+                return $this->abortError(403, 'Data siswa di GarudaCBT tidak ditemukan.');
+            }
+
+            $userRow = $model->fetchOne(
+                'SELECT * FROM users WHERE username = ? LIMIT 1',
+                [(string) $siswa['username']]
+            );
+            if ($userRow === null || (int) ($userRow['active'] ?? 0) !== 1) {
+                return $this->abortError(403, 'Akun pengguna siswa di GarudaCBT sedang dinonaktifkan.');
+            }
+
+            $userObj = (object) $userRow;
+            $studentScope = $model->getAllowedScheduleIdsForStudentUser((int) $userObj->id);
+            $ionAuthModel->set_session($userObj);
+            $ionAuthModel->update_last_login($userObj->id);
+
+            $session->set_userdata([
+                'cbt_sso_active' => true,
+                'cbt_sso_mode' => $mode,
+                'cbt_sso_role' => 'student',
+                'cbt_sso_event_source' => $eventSource,
+                'cbt_sso_workspace_event_id' => $workspaceEventId !== '' ? $workspaceEventId : $eventSource,
+                'cbt_sso_allowed_jadwal_ids' => $studentScope['allowed_jadwal_ids'],
+                'cbt_sso_allowed_bank_ids' => [],
+            ]);
+
+            return $this->redirectTarget($mode === 'lms' ? 'dashboard' : 'siswa/cbt');
+        }
+
+        if ($role === 'teacher') {
+            $teacherIdentifier = trim((string) ($payload['teacher_identifier'] ?? ''));
+            if ($teacherIdentifier === '') {
+                return $this->abortError(403, 'Identitas guru SSO tidak ditemukan.');
+            }
+
+            $teacherLink = $model->fetchOne(
+                'SELECT * FROM integration_teacher_links WHERE nip_nik = ? AND is_active = 1 LIMIT 1',
+                [$teacherIdentifier]
+            );
+            if ($teacherLink === null) {
+                return $this->abortError(403, 'Tautan guru LMS/CBT tidak ditemukan atau belum disinkronkan.');
+            }
+
+            $idUser = (int) $teacherLink['id_user'];
+            $userRow = $model->fetchOne('SELECT * FROM users WHERE id = ? LIMIT 1', [$idUser]);
+            if ($userRow === null || (int) ($userRow['active'] ?? 0) !== 1) {
+                return $this->abortError(403, 'Akun pengguna guru di GarudaCBT sedang dinonaktifkan.');
+            }
+
+            $scope = $model->getAllowedEventsForTeacherUser($idUser);
+            $userObj = (object) $userRow;
+            $ionAuthModel->set_session($userObj);
+            $ionAuthModel->update_last_login($userObj->id);
+
+            $session->set_userdata([
+                'cbt_sso_active' => true,
+                'cbt_sso_mode' => $mode,
+                'cbt_sso_role' => 'teacher',
+                'cbt_sso_event_source' => $eventSource,
+                'cbt_sso_workspace_event_id' => $workspaceEventId !== '' ? $workspaceEventId : $eventSource,
+                'cbt_sso_allowed_jadwal_ids' => $scope['allowed_jadwal_ids'],
+                'cbt_sso_allowed_bank_ids' => $scope['allowed_bank_ids'],
+            ]);
+
+            return $this->redirectTarget($mode === 'lms' ? 'dashboard' : 'cbtbanksoal');
+        }
+
+        // role === 'admin' (Super Admin / Pengelola Ujian verified by Workspace HMAC)
+        $adminIdentifier = trim((string) ($payload['admin_identifier'] ?? ''));
+        $adminEmail = trim((string) ($payload['admin_email'] ?? ''));
+        $userRow = null;
+
+        if ($adminIdentifier !== '') {
+            $userRow = $model->fetchOne(
+                "SELECT u.* FROM users u
+                 INNER JOIN users_groups ug ON ug.user_id = u.id
+                 INNER JOIN groups g ON g.id = ug.group_id
+                 WHERE g.name = 'admin' AND u.active = 1 AND u.username = ?
+                 LIMIT 1",
+                [$adminIdentifier]
+            );
+        }
+        if ($userRow === null && $adminEmail !== '') {
+            $userRow = $model->fetchOne(
+                "SELECT u.* FROM users u
+                 INNER JOIN users_groups ug ON ug.user_id = u.id
+                 INNER JOIN groups g ON g.id = ug.group_id
+                 WHERE g.name = 'admin' AND u.active = 1 AND u.email = ?
+                 LIMIT 1",
+                [$adminEmail]
+            );
+        }
+        if ($userRow === null) {
+            $userRow = $model->fetchOne(
+                "SELECT u.* FROM users u
+                 INNER JOIN users_groups ug ON ug.user_id = u.id
+                 INNER JOIN groups g ON g.id = ug.group_id
+                 WHERE g.name = 'admin' AND u.active = 1
+                 ORDER BY u.id ASC
+                 LIMIT 1"
+            );
+        }
+
+        if ($userRow === null) {
+            return $this->abortError(403, 'Akun administrator aktif di GarudaCBT tidak ditemukan.');
+        }
+
+        $userObj = (object) $userRow;
+        $ionAuthModel->set_session($userObj);
+        $ionAuthModel->update_last_login($userObj->id);
+
+        $session->set_userdata([
+            'cbt_sso_active' => true,
+            'cbt_sso_mode' => $mode,
+            'cbt_sso_role' => 'admin',
+            'cbt_sso_event_source' => $eventSource,
+            'cbt_sso_workspace_event_id' => $workspaceEventId !== '' ? $workspaceEventId : $eventSource,
+            'cbt_sso_allowed_jadwal_ids' => [],
+            'cbt_sso_allowed_bank_ids' => [],
+        ]);
+
+        return $this->redirectTarget('dashboard');
     }
 
     /**

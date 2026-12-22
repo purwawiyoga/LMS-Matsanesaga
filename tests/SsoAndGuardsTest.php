@@ -527,6 +527,183 @@ require_once APPPATH . 'controllers' . DIRECTORY_SEPARATOR . 'Sso.php';
     $hooks->setTestContext($pdo, ['ci' => $ciStudent, 'class' => 'cbtbanksoal', 'method' => 'index', 'segments' => []]);
     garuda_test_assert($hooks->post_controller_constructor() === false && $hooks->getLastResponse()['status'] === 403, 'Student must be blocked from non-siswa controller');
 
+    // 4e. Portal LMS & CBT SSO launch flows + mode-aware scope guards
+    // Re-link teacher A to event 42 for portal check
+    $model->syncEvent([
+        'event_source' => 'exam_schedule',
+        'workspace_event_id' => '42',
+        'audience_type' => 'internal_student',
+        'exam_type' => 'ASAS',
+        'academic_year' => '2026/2027',
+        'semester' => 'ganjil',
+        'event' => [
+            'title' => 'ASAS Matematika',
+            'subject_name' => 'Matematika',
+            'subject_code' => 'MTK',
+            'exam_date' => '2026-12-10',
+            'starts_at' => '07:30:00',
+            'ends_at' => '09:00:00',
+            'duration_minutes' => 90,
+            'require_token' => true,
+        ],
+        'teachers' => [
+            ['workspace_user_id' => 15, 'nip_nik' => '198501012010011001', 'name' => 'Guru Matematika'],
+        ],
+        'participants' => [
+            [
+                'participant_type' => 'student',
+                'workspace_participant_id' => '101',
+                'participant_code' => '0091234567',
+                'nis' => '24001',
+                'name' => 'Adiba Khansa',
+                'group_label' => '7 AGAMA',
+                'grade' => 7,
+            ],
+        ],
+    ]);
+
+    // Student portal_lms -> dashboard, cbt_sso_mode = lms
+    $_GET = ['ticket' => str_repeat('7', 64)];
+    $studentLmsSession = new GarudaTestSession();
+    $ionStudentLms = $makeIonAuthModelStub();
+    $ionStudentLms->session = $studentLmsSession;
+    $studentLmsClient = new Integration_client([
+        'config' => $config,
+        'http_transport' => static fn (): array => [
+            'status' => 200,
+            'body' => json_encode([
+                'status' => 'ok',
+                'role' => 'student',
+                'event_source' => 'portal_lms',
+                'launch_mode' => 'lms',
+                'workspace_event_id' => 'portal_lms',
+                'audience_type' => 'internal_student',
+                'participant_type' => 'student',
+                'workspace_participant_id' => '101',
+                'participant_code' => '0091234567',
+            ]),
+        ],
+    ]);
+    $ssoStudentLms = new Sso([
+        'test_mode' => true,
+        'integration_model' => $model,
+        'integration_client' => $studentLmsClient,
+        'session' => $studentLmsSession,
+        'ion_auth_model' => $ionStudentLms,
+        'config' => $config,
+    ]);
+    garuda_test_assert($ssoStudentLms->launch() === true && $ssoStudentLms->getLastResult()['redirect'] === 'dashboard', 'Student portal_lms must redirect to dashboard');
+    garuda_test_assert($studentLmsSession->userdata('cbt_sso_mode') === 'lms', 'Student portal_lms must set cbt_sso_mode=lms');
+
+    $ciStudentLms = garuda_test_make_ci_stub($pdo, [
+        'groups' => ['siswa'],
+        'session' => [
+            'user_id' => (int) $studentUserRow['id'],
+            'cbt_sso_active' => true,
+            'cbt_sso_mode' => 'lms',
+        ],
+    ]);
+    $hooks->setTestContext($pdo, ['ci' => $ciStudentLms, 'class' => 'dashboard', 'method' => 'index', 'segments' => []]);
+    garuda_test_assert($hooks->post_controller_constructor() === true, 'Student portal_lms must allow dashboard');
+    $hooks->setTestContext($pdo, ['ci' => $ciStudentLms, 'class' => 'siswa', 'method' => 'materi', 'segments' => []]);
+    garuda_test_assert($hooks->post_controller_constructor() === true, 'Student portal_lms must allow siswa/materi');
+    $hooks->setTestContext($pdo, ['ci' => $ciStudentLms, 'class' => 'cbtbanksoal', 'method' => 'index', 'segments' => []]);
+    garuda_test_assert($hooks->post_controller_constructor() === false && $hooks->getLastResponse()['status'] === 403, 'Student portal_lms must still block cbtbanksoal');
+    $hooks->setTestContext($pdo, ['ci' => $ciStudentLms, 'class' => 'siswa', 'method' => 'konfirmasi', 'segments' => [3 => (string) $idJadwalB]]);
+    garuda_test_assert($hooks->post_controller_constructor() === false && $hooks->getLastResponse()['status'] === 403, 'Student portal_lms must still block unassigned exam schedule');
+
+    // Student portal_cbt -> siswa/cbt, strict CBT scope
+    $_GET = ['ticket' => str_repeat('8', 64)];
+    $studentCbtSession = new GarudaTestSession();
+    $ionStudentCbt = $makeIonAuthModelStub();
+    $ionStudentCbt->session = $studentCbtSession;
+    $studentCbtClient = new Integration_client([
+        'config' => $config,
+        'http_transport' => static fn (): array => [
+            'status' => 200,
+            'body' => json_encode([
+                'status' => 'ok',
+                'role' => 'student',
+                'event_source' => 'portal_cbt',
+                'launch_mode' => 'cbt',
+                'workspace_event_id' => 'portal_cbt',
+                'audience_type' => 'internal_student',
+                'participant_type' => 'student',
+                'workspace_participant_id' => '101',
+                'participant_code' => '0091234567',
+            ]),
+        ],
+    ]);
+    $ssoStudentCbt = new Sso([
+        'test_mode' => true,
+        'integration_model' => $model,
+        'integration_client' => $studentCbtClient,
+        'session' => $studentCbtSession,
+        'ion_auth_model' => $ionStudentCbt,
+        'config' => $config,
+    ]);
+    garuda_test_assert($ssoStudentCbt->launch() === true && $ssoStudentCbt->getLastResult()['redirect'] === 'siswa/cbt', 'Student portal_cbt must redirect to siswa/cbt');
+    garuda_test_assert($studentCbtSession->userdata('cbt_sso_mode') === 'cbt', 'Student portal_cbt must set cbt_sso_mode=cbt');
+
+    // Teacher portal_lms -> dashboard
+    $_GET = ['ticket' => str_repeat('9', 64)];
+    $teacherLmsSession = new GarudaTestSession();
+    $ionTeacherLms = $makeIonAuthModelStub();
+    $ionTeacherLms->session = $teacherLmsSession;
+    $teacherLmsClient = new Integration_client([
+        'config' => $config,
+        'http_transport' => static fn (): array => [
+            'status' => 200,
+            'body' => json_encode([
+                'status' => 'ok',
+                'role' => 'teacher',
+                'event_source' => 'portal_lms',
+                'launch_mode' => 'lms',
+                'workspace_event_id' => 'portal_lms',
+                'teacher_identifier' => '198501012010011001',
+            ]),
+        ],
+    ]);
+    $ssoTeacherLms = new Sso([
+        'test_mode' => true,
+        'integration_model' => $model,
+        'integration_client' => $teacherLmsClient,
+        'session' => $teacherLmsSession,
+        'ion_auth_model' => $ionTeacherLms,
+        'config' => $config,
+    ]);
+    garuda_test_assert($ssoTeacherLms->launch() === true && $ssoTeacherLms->getLastResult()['redirect'] === 'dashboard', 'Teacher portal_lms must redirect to dashboard');
+
+    // Admin portal_cbt -> dashboard as active admin user
+    $_GET = ['ticket' => str_repeat('a', 63) . 'z'];
+    $adminSession = new GarudaTestSession();
+    $ionAdmin = $makeIonAuthModelStub();
+    $ionAdmin->session = $adminSession;
+    $adminClient = new Integration_client([
+        'config' => $config,
+        'http_transport' => static fn (): array => [
+            'status' => 200,
+            'body' => json_encode([
+                'status' => 'ok',
+                'role' => 'admin',
+                'event_source' => 'portal_cbt',
+                'launch_mode' => 'cbt',
+                'workspace_event_id' => 'portal_cbt',
+                'admin_identifier' => 'admin_local',
+            ]),
+        ],
+    ]);
+    $ssoAdmin = new Sso([
+        'test_mode' => true,
+        'integration_model' => $model,
+        'integration_client' => $adminClient,
+        'session' => $adminSession,
+        'ion_auth_model' => $ionAdmin,
+        'config' => $config,
+    ]);
+    garuda_test_assert($ssoAdmin->launch() === true && $ssoAdmin->getLastResult()['redirect'] === 'dashboard', 'Admin portal_cbt must redirect to dashboard');
+    garuda_test_assert($adminSession->userdata('username') === 'admin_local', 'Admin portal_cbt must log in as active admin');
+
     // 5. Regression: pre_controller loading Integration_model must load real CI_Model with __get()
     $sysPath = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'system' . DIRECTORY_SEPARATOR;
     $modelPath = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'application' . DIRECTORY_SEPARATOR . 'models' . DIRECTORY_SEPARATOR . 'Integration_model.php';
