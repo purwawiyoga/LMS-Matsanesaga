@@ -223,10 +223,19 @@
                     }, 500);
                 },
                 error: function (xhr) {
+                    let response = xhr.responseJSON;
+                    if (!response && xhr.responseText) {
+                        try {
+                            response = JSON.parse(xhr.responseText);
+                        } catch (error) {
+                            response = null;
+                        }
+                    }
+
                     message.className = 'alert alert-danger';
-                    message.textContent = xhr.responseJSON && xhr.responseJSON.message
-                        ? xhr.responseJSON.message
-                        : 'Reset gagal diproses. Silakan coba kembali.';
+                    message.textContent = response && response.message
+                        ? response.message
+                        : 'Reset gagal diproses (HTTP ' + xhr.status + ').';
                 }
             });
             pendingReset = null;
