@@ -114,9 +114,7 @@ class Cbtstatusph extends CI_Controller
             }
 
             foreach ($studentsById as $student) {
-                $student->can_reset_izin = $student->has_reset_log
-                    && $student->has_reset_duration
-                    && !$student->is_finished;
+                $student->can_reset_izin = $student->has_reset_log && !$student->is_finished;
                 $student->can_reset_time = $student->has_reset_duration && !$student->is_finished;
             }
 
@@ -151,19 +149,20 @@ class Cbtstatusph extends CI_Controller
             return;
         }
 
-        if (!$this->canResetAction($target, true)) {
+        if (!$this->canResetAction($target, false)) {
             $this->respond(false, 'Reset izin tidak tersedia untuk status ujian siswa ini.', 409);
             return;
         }
 
-        $durationId = $target['siswa_id'] . '0' . $target['jadwal_id'];
+        $logId = $target['siswa_id'] . '0' . $target['jadwal_id'] . '1';
         $this->db->trans_start();
         $updated = $this->db
-            ->set('status', 1)
-            ->where('id_durasi', $durationId)
+            ->set('reset', 1)
+            ->where('id_log', $logId)
             ->where('id_jadwal', $target['jadwal_id'])
             ->where('id_siswa', $target['siswa_id'])
-            ->update('cbt_durasi_siswa');
+            ->where('log_type', 1)
+            ->update('log_ujian');
         $this->db->trans_complete();
 
         if (!$updated || !$this->db->trans_status()) {
