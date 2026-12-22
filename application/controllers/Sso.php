@@ -133,9 +133,9 @@ class Sso extends CI_Controller
             return $this->abortError($status, $message);
         }
 
-        $enabledSources = $this->getConfigList('enabled_event_sources', ['exam_schedule']);
-        $enabledAudiences = $this->getConfigList('enabled_audience_types', ['internal_student']);
-        $enabledParticipants = $this->getConfigList('enabled_participant_types', ['student']);
+        $enabledSources = $this->getConfigList('enabled_event_sources', ['exam_schedule', 'competition_event']);
+        $enabledAudiences = $this->getConfigList('enabled_audience_types', ['internal_student', 'external_participant']);
+        $enabledParticipants = $this->getConfigList('enabled_participant_types', ['student', 'competition_participant']);
 
         $eventSource = trim((string) ($decoded['event_source'] ?? ''));
         $audienceType = trim((string) ($decoded['audience_type'] ?? ''));
@@ -153,20 +153,24 @@ class Sso extends CI_Controller
             || $workspaceEventId === ''
             || ! in_array($role, ['student', 'teacher'], true)
         ) {
-            return $this->abortError(422, 'Tipe event, audiens, atau peran SSO tidak didukung pada Stage 1.');
+            return $this->abortError(422, 'Tipe event, audiens, atau peran SSO tidak didukung.');
         }
 
         if ($role === 'student') {
             $participantType = trim((string) ($decoded['participant_type'] ?? ''));
             $workspaceParticipantId = trim((string) ($decoded['workspace_participant_id'] ?? ''));
             if (! in_array($participantType, $enabledParticipants, true) || $workspaceParticipantId === '') {
-                return $this->abortError(422, 'Tipe peserta SSO tidak didukung pada Stage 1.');
+                return $this->abortError(422, 'Tipe peserta SSO tidak didukung.');
             }
         }
 
         $event = $model->getExamEventByWorkspace($eventSource, $workspaceEventId);
         if ($event === null) {
             return $this->abortError(403, 'Jadwal ujian belum tersinkronisasi di GarudaCBT.');
+        }
+
+        if ((string) ($event['audience_type'] ?? '') !== $audienceType) {
+            return $this->abortError(403, 'Tipe audiens event SSO tidak cocok dengan konfigurasi jadwal ujian.');
         }
 
         if ($role === 'student') {
@@ -241,6 +245,8 @@ class Sso extends CI_Controller
             'cbt_sso_role' => 'student',
             'cbt_sso_event_source' => (string) $event['event_source'],
             'cbt_sso_workspace_event_id' => (string) $event['workspace_event_id'],
+            'cbt_sso_is_temporary' => (int) ($studentLink['is_temporary'] ?? 0) === 1,
+            'cbt_sso_participant_type' => $participantType,
             'cbt_sso_allowed_jadwal_ids' => [$idJadwal],
             'cbt_sso_allowed_bank_ids' => [$idBank],
         ]);
@@ -349,6 +355,10 @@ class Sso extends CI_Controller
             $workspaceParticipantId = trim((string) ($payload['workspace_participant_id'] ?? ''));
             $participantCode = trim((string) ($payload['participant_code'] ?? ''));
 
+            if ($participantType !== 'student') {
+                return $this->abortError(403, 'Peserta kompetisi/eksternal tidak memiliki akses ke portal LMS/CBT umum.');
+            }
+
             if (! in_array($participantType, $enabledParticipants, true) || $workspaceParticipantId === '') {
                 return $this->abortError(422, 'Tipe peserta SSO portal tidak didukung.');
             }
@@ -362,6 +372,10 @@ class Sso extends CI_Controller
                 if ($siswaByNisn !== null) {
                     $studentLink = $model->findStudentLinkBySiswaId((int) $siswaByNisn['id_siswa']);
                 }
+            }
+
+            if ($studentLink !== null && (int) ($studentLink['is_temporary'] ?? 0) === 1) {
+                return $this->abortError(403, 'Peserta kompetisi/eksternal tidak memiliki akses ke portal LMS/CBT umum.');
             }
 
             if ($studentLink === null || (int) ($studentLink['is_active'] ?? 0) !== 1) {
@@ -624,9 +638,9 @@ class Sso extends CI_Controller
         }
 
         return [
-            'enabled_event_sources' => ['exam_schedule'],
-            'enabled_audience_types' => ['internal_student'],
-            'enabled_participant_types' => ['student'],
+            'enabled_event_sources' => ['exam_schedule', 'competition_event'],
+            'enabled_audience_types' => ['internal_student', 'external_participant'],
+            'enabled_participant_types' => ['student', 'competition_participant'],
         ];
     }
 

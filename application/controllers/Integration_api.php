@@ -155,7 +155,7 @@ class Integration_api extends CI_Controller
 
         try {
             @set_time_limit(120);
-            $result = $this->integrationModel->syncEvent($payload);
+            $result = $this->integrationModel->syncEvent($payload, $this->integrationClient->getConfig());
 
             return $this->jsonResponse($result, 200);
         } catch (IntegrationValidationException $e) {
@@ -209,10 +209,6 @@ class Integration_api extends CI_Controller
             ), 422);
         }
 
-        $config = $this->integrationClient->getConfig();
-        $enabledParticipantTypes = is_array($config['enabled_participant_types'] ?? null)
-            ? $config['enabled_participant_types']
-            : array('student');
         $students = $payload['students'] ?? array();
         if (is_array($students)) {
             foreach ($students as $student) {
@@ -220,11 +216,11 @@ class Integration_api extends CI_Controller
                     continue;
                 }
                 $participantType = trim((string) ($student['participant_type'] ?? 'student'));
-                if (! in_array($participantType, $enabledParticipantTypes, true)) {
+                if ($participantType !== 'student') {
                     return $this->jsonResponse(array(
                         'status' => 'error',
                         'code' => 'unsupported_participant_type',
-                        'message' => "Participant type '{$participantType}' is not enabled in Stage 1.",
+                        'message' => "Participant type '{$participantType}' is not allowed in sync_master.",
                     ), 422);
                 }
             }
@@ -341,8 +337,21 @@ class Integration_api extends CI_Controller
             ), 422);
         }
 
+        $config = $this->integrationClient->getConfig();
+        $enabledEventSources = is_array($config['enabled_event_sources'] ?? null)
+            ? $config['enabled_event_sources']
+            : array('exam_schedule', 'competition_event');
+        $eventSource = trim((string) ($payload['event_source'] ?? 'exam_schedule'));
+        if (! in_array($eventSource, $enabledEventSources, true)) {
+            return $this->jsonResponse(array(
+                'status' => 'error',
+                'code' => 'unsupported_event_source',
+                'message' => "Event source '{$eventSource}' is not enabled.",
+            ), 422);
+        }
+
         try {
-            $result = $this->integrationModel->deactivateEvent($payload);
+            $result = $this->integrationModel->deactivateEvent($payload, $config);
 
             return $this->jsonResponse($result, 200);
         } catch (IntegrationValidationException $e) {
@@ -520,20 +529,20 @@ class Integration_api extends CI_Controller
         $config = $this->integrationClient->getConfig();
         $enabledEventSources = is_array($config['enabled_event_sources'] ?? null)
             ? $config['enabled_event_sources']
-            : array('exam_schedule');
+            : array('exam_schedule', 'competition_event');
         $enabledAudienceTypes = is_array($config['enabled_audience_types'] ?? null)
             ? $config['enabled_audience_types']
-            : array('internal_student');
+            : array('internal_student', 'external_participant');
         $enabledParticipantTypes = is_array($config['enabled_participant_types'] ?? null)
             ? $config['enabled_participant_types']
-            : array('student');
+            : array('student', 'competition_participant');
 
         $eventSource = trim((string) ($payload['event_source'] ?? ''));
         if (! in_array($eventSource, $enabledEventSources, true)) {
             return array(
                 'status' => 'error',
                 'code' => 'unsupported_event_source',
-                'message' => "Event source '{$eventSource}' is not enabled in Stage 1.",
+                'message' => "Event source '{$eventSource}' is not enabled.",
             );
         }
 
@@ -542,7 +551,7 @@ class Integration_api extends CI_Controller
             return array(
                 'status' => 'error',
                 'code' => 'unsupported_audience_type',
-                'message' => "Audience type '{$audienceType}' is not enabled in Stage 1.",
+                'message' => "Audience type '{$audienceType}' is not enabled.",
             );
         }
 
@@ -557,7 +566,7 @@ class Integration_api extends CI_Controller
                     return array(
                         'status' => 'error',
                         'code' => 'unsupported_participant_type',
-                        'message' => "Participant type '{$participantType}' is not enabled in Stage 1.",
+                        'message' => "Participant type '{$participantType}' is not enabled.",
                     );
                 }
             }

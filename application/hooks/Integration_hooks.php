@@ -428,6 +428,59 @@ class Integration_hooks
             return true;
         }
 
+        if (! empty($studentScope['is_temporary'])) {
+            $isExpired = false;
+            if (! empty($studentScope['expires_at'])) {
+                try {
+                    $tz = new DateTimeZone('Asia/Jakarta');
+                    $expiresAt = new DateTimeImmutable((string) $studentScope['expires_at'], $tz);
+                    $nowTs = isset($this->testContext['now_timestamp']) && is_int($this->testContext['now_timestamp'])
+                        ? $this->testContext['now_timestamp']
+                        : time();
+                    if ($nowTs > $expiresAt->getTimestamp()) {
+                        $isExpired = true;
+                    }
+                } catch (Throwable $e) {
+                    $isExpired = true;
+                }
+            }
+
+            if (empty($studentScope['is_active']) || $isExpired) {
+                $ci = $this->resolveCiInstance();
+                if ($ci !== null && isset($ci->session) && is_object($ci->session) && method_exists($ci->session, 'sess_destroy')) {
+                    $ci->session->sess_destroy();
+                }
+
+                return $this->abortForbidden('Akses sementara peserta ujian telah berakhir atau dinonaktifkan.', false);
+            }
+
+            if ($class !== 'siswa') {
+                return $this->abortForbidden('Akses halaman non-ujian dinonaktifkan untuk peserta kompetisi.', false);
+            }
+
+            $tempAllowedMethods = [
+                'konfirmasi', 'penilaian', 'validasisiswa',
+                'loadnomorsoal', 'savejawaban', 'selesaiujian', 'leavecbt',
+            ];
+            if (! in_array($method, $tempAllowedMethods, true)) {
+                return $this->abortForbidden('Akses fitur ini dinonaktifkan untuk peserta kompetisi.', false);
+            }
+
+            $allowedJadwalIds = $studentScope['allowed_jadwal_ids'];
+            $targetJadwalIds = $this->extractIdsFromRequest(['jadwal', 'id_jadwal'], null);
+            if (in_array($method, ['konfirmasi', 'penilaian'], true) && is_numeric($segments[3] ?? null)) {
+                $targetJadwalIds[] = (int) $segments[3];
+            }
+
+            foreach (array_values(array_unique($targetJadwalIds)) as $jid) {
+                if ($jid > 0 && ! in_array($jid, $allowedJadwalIds, true)) {
+                    return $this->abortForbidden('Anda tidak terdaftar pada jadwal ujian ini.', false);
+                }
+            }
+
+            return true;
+        }
+
         if ($ssoMode === 'lms') {
             if ($class === 'dashboard') {
                 return true;

@@ -492,6 +492,8 @@ class Integration_model extends CI_Model
             'TRYOUT' => 'Try Out',
             'UTS' => 'Ujian Tengah Semester',
             'UAS' => 'Ujian Akhir Semester',
+            'TALENTA' => 'Matsanesaga Talenta',
+            'COMPETITION' => 'Kompetisi',
         ];
 
         $namaJenis = $labels[$code] ?? $code;
@@ -752,10 +754,45 @@ class Integration_model extends CI_Model
     }
 
     /**
+     * @param array<string, mixed>|null $config
+     * @param array<int, string> $defaults
+     * @return array<int, string>
+     */
+    private function resolveAllowedList(?array $config, string $key, array $defaults): array
+    {
+        if ($config !== null && isset($config[$key]) && is_array($config[$key])) {
+            return array_values(array_map('strval', $config[$key]));
+        }
+
+        return $defaults;
+    }
+
+    private function normalizeJakartaDateTime(?string $raw): ?string
+    {
+        if ($raw === null) {
+            return null;
+        }
+        $trimmed = trim($raw);
+        if ($trimmed === '') {
+            return null;
+        }
+
+        try {
+            $tz = new DateTimeZone('Asia/Jakarta');
+            $dt = new DateTimeImmutable($trimmed, $tz);
+
+            return $dt->setTimezone($tz)->format('Y-m-d H:i:s');
+        } catch (Throwable $e) {
+            return null;
+        }
+    }
+
+    /**
      * @param array<string, mixed> $studentData
+     * @param array<string, mixed>|null $config
      * @return array{id_siswa:int, id_user:int}
      */
-    public function upsertStudent(array $studentData, int $idTp, int $idSmt, int $idKelas): array
+    public function upsertStudent(array $studentData, int $idTp, int $idSmt, int $idKelas, ?array $config = null): array
     {
         $participantType = trim((string) ($studentData['participant_type'] ?? ''));
         $workspaceParticipantId = trim((string) ($studentData['workspace_participant_id'] ?? ''));
@@ -764,17 +801,45 @@ class Integration_model extends CI_Model
         $name = substr(trim((string) ($studentData['name'] ?? 'Peserta')), 0, 50);
         $grade = max(1, (int) ($studentData['grade'] ?? 7));
 
-        if ($participantType !== 'student') {
+        $enabledParticipantTypes = $this->resolveAllowedList(
+            $config,
+            'enabled_participant_types',
+            ['student', 'competition_participant']
+        );
+        if (! in_array($participantType, $enabledParticipantTypes, true)) {
             throw new IntegrationValidationException(
                 'unsupported_participant_type',
-                "Participant type '{$participantType}' is not enabled in Stage 1."
+                "Participant type '{$participantType}' is not enabled."
             );
         }
 
-        if ($workspaceParticipantId === '' || preg_match('/^\d{10}$/', $participantCode) !== 1) {
+        $isTemporary = 0;
+        $expiresAt = null;
+        $customNomor = null;
+
+        if ($participantType === 'student') {
+            if ($workspaceParticipantId === '' || preg_match('/^\d{10}$/', $participantCode) !== 1) {
+                throw new IntegrationValidationException(
+                    'invalid_nisn',
+                    "Participant '{$workspaceParticipantId}' must provide a valid 10-digit NISN."
+                );
+            }
+        } elseif ($participantType === 'competition_participant') {
+            if ($workspaceParticipantId === '' || preg_match('/^[A-Za-z][A-Za-z0-9_-]{3,31}$/', $participantCode) !== 1) {
+                throw new IntegrationValidationException(
+                    'invalid_participant_code',
+                    "Competition participant '{$workspaceParticipantId}' must provide a prefixed alphanumeric participant_code (4-32 chars)."
+                );
+            }
+            $isTemporary = 1;
+            $expiresAt = $this->normalizeJakartaDateTime(
+                isset($studentData['expires_at']) ? (string) $studentData['expires_at'] : null
+            );
+            $customNomor = substr($participantCode, 0, 20);
+        } else {
             throw new IntegrationValidationException(
-                'invalid_nisn',
-                "Participant '{$workspaceParticipantId}' must provide a valid 10-digit NISN."
+                'unsupported_participant_type',
+                "Participant type '{$participantType}' is not supported."
             );
         }
 
@@ -907,12 +972,12 @@ class Integration_model extends CI_Model
 
         // cbt_sesi_siswa & cbt_nomor_peserta provisioning so GarudaCBT student CBT pages list the exam
         $this->ensureCbtSesiSiswa($idSiswa, $idKelas, $idTp, $idSmt);
-        $this->ensureCbtNomorPeserta($idSiswa, $idTp, $idSmt, $grade);
+        $this->ensureCbtNomorPeserta($idSiswa, $idTp, $idSmt, $grade, $customNomor);
 
         if ($link !== null) {
             $this->execute(
-                'UPDATE integration_student_links SET id_siswa = ?, participant_code = ?, is_active = 1, updated_at = ? WHERE id = ?',
-                [$idSiswa, $participantCode, $now, (int) $link['id']]
+                'UPDATE integration_student_links SET id_siswa = ?, participant_code = ?, is_temporary = ?, expires_at = ?, is_active = 1, updated_at = ? WHERE id = ?',
+                [$idSiswa, $participantCode, $isTemporary, $expiresAt, $now, (int) $link['id']]
             );
         } else {
             $this->insertRow('integration_student_links', [
@@ -920,8 +985,8 @@ class Integration_model extends CI_Model
                 'workspace_participant_id' => $workspaceParticipantId,
                 'id_siswa' => $idSiswa,
                 'participant_code' => $participantCode,
-                'is_temporary' => 0,
-                'expires_at' => null,
+                'is_temporary' => $isTemporary,
+                'expires_at' => $expiresAt,
                 'is_active' => 1,
                 'linked_at' => $now,
                 'updated_at' => $now,
@@ -971,17 +1036,26 @@ class Integration_model extends CI_Model
         ]);
     }
 
-    private function ensureCbtNomorPeserta(int $idSiswa, int $idTp, int $idSmt, int $grade): void
+    private function ensureCbtNomorPeserta(int $idSiswa, int $idTp, int $idSmt, int $grade, ?string $customNomor = null): void
     {
         $existing = $this->fetchOne(
             'SELECT id_nomor FROM cbt_nomor_peserta WHERE id_siswa = ? AND id_tp = ? AND id_smt = ? LIMIT 1',
             [$idSiswa, $idTp, $idSmt]
         );
         if ($existing !== null) {
+            if ($customNomor !== null && trim($customNomor) !== '') {
+                $this->execute(
+                    'UPDATE cbt_nomor_peserta SET nomor_peserta = ? WHERE id_nomor = ?',
+                    [substr(trim($customNomor), 0, 20), (int) $existing['id_nomor']]
+                );
+            }
+
             return;
         }
 
-        $nomor = sprintf('WS-%02d-%05d', $grade, $idSiswa);
+        $nomor = ($customNomor !== null && trim($customNomor) !== '')
+            ? trim($customNomor)
+            : sprintf('WS-%02d-%05d', $grade, $idSiswa);
         $this->insertRow('cbt_nomor_peserta', [
             'id_nomor' => $idSiswa . $idTp . $idSmt,
             'id_siswa' => $idSiswa,
@@ -1351,15 +1425,21 @@ class Integration_model extends CI_Model
      * Non-destructively deactivate synced exam schedules/banks when removed from Workspace.
      *
      * @param array<string, mixed> $payload
+     * @param array<string, mixed>|null $config
      * @return array<string, mixed>
      */
-    public function deactivateEvent(array $payload): array
+    public function deactivateEvent(array $payload, ?array $config = null): array
     {
         $eventSource = trim((string) ($payload['event_source'] ?? 'exam_schedule'));
-        if ($eventSource !== 'exam_schedule') {
+        $enabledEventSources = $this->resolveAllowedList(
+            $config,
+            'enabled_event_sources',
+            ['exam_schedule', 'competition_event']
+        );
+        if (! in_array($eventSource, $enabledEventSources, true)) {
             throw new IntegrationValidationException(
                 'unsupported_event_source',
-                "Event source '{$eventSource}' is not enabled in Stage 1."
+                "Event source '{$eventSource}' is not enabled."
             );
         }
 
@@ -1386,8 +1466,9 @@ class Integration_model extends CI_Model
         }
 
         $now = $this->nowString();
-        $deactivated = $this->transaction(function () use ($eventSource, $eventIds, $now): int {
+        $result = $this->transaction(function () use ($eventSource, $eventIds, $now): array {
             $count = 0;
+            $affectedStudentIds = [];
             foreach ($eventIds as $workspaceEventId) {
                 $existing = $this->getExamEventByWorkspace($eventSource, $workspaceEventId);
                 if ($existing === null) {
@@ -1406,16 +1487,59 @@ class Integration_model extends CI_Model
                     'UPDATE integration_exam_events SET grading_closed = 1, last_synced_at = ? WHERE id = ?',
                     [$now, (int) $existing['id']]
                 );
+                foreach ($this->decodeIdArray($existing['allowed_student_ids'] ?? null) as $sid) {
+                    $affectedStudentIds[] = $sid;
+                }
                 $count++;
             }
 
-            return $count;
+            $deactivatedTempCount = 0;
+            $affectedStudentIds = array_values(array_unique($affectedStudentIds));
+            if ($eventSource !== 'exam_schedule' && $affectedStudentIds !== []) {
+                $activeEvents = $this->fetchAll('SELECT allowed_student_ids FROM integration_exam_events WHERE grading_closed = 0');
+                $activeStudentPool = [];
+                foreach ($activeEvents as $activeEvent) {
+                    foreach ($this->decodeIdArray($activeEvent['allowed_student_ids'] ?? null) as $sid) {
+                        $activeStudentPool[$sid] = true;
+                    }
+                }
+
+                foreach ($affectedStudentIds as $idSiswa) {
+                    if (isset($activeStudentPool[$idSiswa])) {
+                        continue;
+                    }
+                    $link = $this->fetchOne(
+                        'SELECT id, participant_code, is_temporary FROM integration_student_links WHERE id_siswa = ? AND is_temporary = 1 LIMIT 1',
+                        [$idSiswa]
+                    );
+                    if ($link === null) {
+                        continue;
+                    }
+                    $this->execute(
+                        'UPDATE integration_student_links SET is_active = 0, updated_at = ? WHERE id = ?',
+                        [$now, (int) $link['id']]
+                    );
+                    $siswa = $this->fetchOne('SELECT username FROM master_siswa WHERE id_siswa = ? LIMIT 1', [$idSiswa]);
+                    $username = $siswa !== null ? (string) $siswa['username'] : (string) $link['participant_code'];
+                    if ($username !== '') {
+                        $this->execute('UPDATE users SET active = 0 WHERE username = ?', [$username]);
+                    }
+                    $this->execute('UPDATE buku_induk SET status = 4 WHERE id_siswa = ?', [$idSiswa]);
+                    $deactivatedTempCount++;
+                }
+            }
+
+            return [
+                'deactivated_events' => $count,
+                'deactivated_temporary_students' => $deactivatedTempCount,
+            ];
         });
 
         return [
             'status' => 'ok',
             'event_source' => $eventSource,
-            'deactivated_events' => $deactivated,
+            'deactivated_events' => $result['deactivated_events'],
+            'deactivated_temporary_students' => $result['deactivated_temporary_students'],
         ];
     }
 
@@ -1423,9 +1547,10 @@ class Integration_model extends CI_Model
      * Idempotently synchronize a Workspace exam event, roster, teachers, and draft CBT shell.
      *
      * @param array<string, mixed> $payload
+     * @param array<string, mixed>|null $config
      * @return array<string, mixed>
      */
-    public function syncEvent(array $payload): array
+    public function syncEvent(array $payload, ?array $config = null): array
     {
         $eventSource = trim((string) ($payload['event_source'] ?? ''));
         $workspaceEventId = trim((string) ($payload['workspace_event_id'] ?? ''));
@@ -1434,18 +1559,53 @@ class Integration_model extends CI_Model
         $academicYear = trim((string) ($payload['academic_year'] ?? ''));
         $semester = trim((string) ($payload['semester'] ?? ''));
 
-        if ($eventSource !== 'exam_schedule') {
+        $enabledEventSources = $this->resolveAllowedList(
+            $config,
+            'enabled_event_sources',
+            ['exam_schedule', 'competition_event']
+        );
+        $enabledAudienceTypes = $this->resolveAllowedList(
+            $config,
+            'enabled_audience_types',
+            ['internal_student', 'external_participant']
+        );
+
+        if (! in_array($eventSource, $enabledEventSources, true)) {
             throw new IntegrationValidationException(
                 'unsupported_event_source',
-                "Event source '{$eventSource}' is not enabled in Stage 1."
+                "Event source '{$eventSource}' is not enabled."
             );
         }
-        if ($audienceType !== 'internal_student') {
+        if (! in_array($audienceType, $enabledAudienceTypes, true)) {
             throw new IntegrationValidationException(
                 'unsupported_audience_type',
-                "Audience type '{$audienceType}' is not enabled in Stage 1."
+                "Audience type '{$audienceType}' is not enabled."
             );
         }
+
+        $expectedAudience = $eventSource === 'competition_event' ? 'external_participant' : 'internal_student';
+        if ($audienceType !== $expectedAudience) {
+            throw new IntegrationValidationException(
+                'unsupported_audience_type',
+                "Audience type '{$audienceType}' is incompatible with event_source '{$eventSource}'."
+            );
+        }
+
+        $expectedParticipantType = $eventSource === 'competition_event' ? 'competition_participant' : 'student';
+        $participantsInput = is_array($payload['participants'] ?? null) ? $payload['participants'] : [];
+        foreach ($participantsInput as $participantItem) {
+            if (! is_array($participantItem)) {
+                continue;
+            }
+            $pType = trim((string) ($participantItem['participant_type'] ?? ''));
+            if ($pType !== $expectedParticipantType) {
+                throw new IntegrationValidationException(
+                    'unsupported_participant_type',
+                    "Participant type '{$pType}' is incompatible with event_source '{$eventSource}'."
+                );
+            }
+        }
+
         if ($workspaceEventId === '') {
             throw new IntegrationValidationException('invalid_event', 'workspace_event_id is required.');
         }
@@ -1467,7 +1627,7 @@ class Integration_model extends CI_Model
 
         $eventMeta = is_array($payload['event'] ?? null) ? $payload['event'] : [];
         $teachersInput = is_array($payload['teachers'] ?? null) ? $payload['teachers'] : [];
-        $participantsInput = is_array($payload['participants'] ?? null) ? $payload['participants'] : [];
+        $isExternalCompetition = ($eventSource === 'competition_event');
 
         return $this->transaction(function () use (
             $eventSource,
@@ -1480,12 +1640,39 @@ class Integration_model extends CI_Model
             $eventMeta,
             $teachersInput,
             $participantsInput,
-            $payload
+            $payload,
+            $config,
+            $isExternalCompetition
         ): array {
-            $idJenis = $this->resolveOrCreateJenis($examType);
-            $idMapel = $this->resolveOrCreateMapel(
-                (string) ($eventMeta['subject_name'] ?? ($eventMeta['title'] ?? 'Mata Pelajaran')),
-                isset($eventMeta['subject_code']) ? (string) $eventMeta['subject_code'] : null
+            $idJenis = $this->resolveOrCreateJenis($examType !== '' ? $examType : ($isExternalCompetition ? 'TALENTA' : 'ASAS'));
+
+            $rawSubjectName = trim((string) ($eventMeta['subject_name'] ?? ($eventMeta['title'] ?? ($isExternalCompetition ? 'Kompetisi' : 'Mata Pelajaran'))));
+            $rawSubjectCode = isset($eventMeta['subject_code']) ? trim((string) $eventMeta['subject_code']) : '';
+            if ($isExternalCompetition) {
+                $prefixedSubject = stripos($rawSubjectName, 'TALENTA') === 0
+                    ? $rawSubjectName
+                    : 'TALENTA - ' . $rawSubjectName;
+                $mapelName = substr($prefixedSubject, 0, 50);
+
+                if ($rawSubjectCode === '') {
+                    $rawSubjectCode = 'TLT-' . substr($workspaceEventId, 0, 15);
+                } elseif (stripos($rawSubjectCode, 'TLT') !== 0) {
+                    $rawSubjectCode = 'TLT-' . $rawSubjectCode;
+                }
+                $mapelCode = substr($rawSubjectCode, 0, 20);
+                $idMapel = $this->resolveOrCreateMapel($mapelName, $mapelCode);
+            } else {
+                $idMapel = $this->resolveOrCreateMapel(
+                    $rawSubjectName,
+                    $rawSubjectCode !== '' ? $rawSubjectCode : null
+                );
+            }
+
+            $examDate = (string) ($eventMeta['exam_date'] ?? date('Y-m-d'));
+            $startsAtStr = $this->combineDateTime($examDate, (string) ($eventMeta['starts_at'] ?? '00:00:00'));
+            $endsAtStr = $this->combineDateTime($examDate, (string) ($eventMeta['ends_at'] ?? '23:59:59'));
+            $defaultAccessExpiresAt = $this->normalizeJakartaDateTime(
+                isset($eventMeta['access_expires_at']) ? (string) $eventMeta['access_expires_at'] : $endsAtStr
             );
 
             $teacherIds = [];
@@ -1502,18 +1689,38 @@ class Integration_model extends CI_Model
             $workspaceStudentMap = [];
             $kelasIds = [];
             $grades = [];
+            $virtualClassId = null;
+
+            if ($isExternalCompetition) {
+                $rawVirtualLabel = trim((string) ($eventMeta['virtual_class_label'] ?? ('TALENTA-' . $workspaceEventId)));
+                if (stripos($rawVirtualLabel, 'TALENTA') !== 0) {
+                    $rawVirtualLabel = 'TALENTA-' . $rawVirtualLabel;
+                }
+                $virtualLabel = substr($rawVirtualLabel, 0, 30);
+                $firstGrade = isset($participantsInput[0]['grade']) ? (int) $participantsInput[0]['grade'] : 6;
+                $virtualGrade = max(1, (int) ($eventMeta['grade'] ?? $firstGrade));
+                $virtualClassId = $this->resolveOrCreateKelas($idTp, $idSmt, $virtualLabel, $virtualGrade);
+                $kelasIds[] = $virtualClassId;
+            }
 
             foreach ($participantsInput as $participantItem) {
                 if (! is_array($participantItem)) {
                     continue;
                 }
-                $grade = max(1, (int) ($participantItem['grade'] ?? 7));
-                $groupLabel = (string) ($participantItem['group_label'] ?? 'UMUM');
-                $idKelas = $this->resolveOrCreateKelas($idTp, $idSmt, $groupLabel, $grade);
+                $grade = max(1, (int) ($participantItem['grade'] ?? ($isExternalCompetition ? 6 : 7)));
+                if ($isExternalCompetition && $virtualClassId !== null) {
+                    $idKelas = $virtualClassId;
+                    if (! isset($participantItem['expires_at']) || trim((string) $participantItem['expires_at']) === '') {
+                        $participantItem['expires_at'] = $defaultAccessExpiresAt;
+                    }
+                } else {
+                    $groupLabel = (string) ($participantItem['group_label'] ?? 'UMUM');
+                    $idKelas = $this->resolveOrCreateKelas($idTp, $idSmt, $groupLabel, $grade);
+                }
                 $kelasIds[] = $idKelas;
                 $grades[] = $grade;
 
-                $studentRes = $this->upsertStudent($participantItem, $idTp, $idSmt, $idKelas);
+                $studentRes = $this->upsertStudent($participantItem, $idTp, $idSmt, $idKelas, $config);
                 $studentIds[] = $studentRes['id_siswa'];
                 $wpId = trim((string) ($participantItem['workspace_participant_id'] ?? ''));
                 if ($wpId !== '') {
@@ -1696,8 +1903,6 @@ class Integration_model extends CI_Model
             }
             $syncedRoomIds = array_values(array_unique($syncedRoomIds));
 
-            $startsAtStr = $this->combineDateTime($examDate, (string) ($eventMeta['starts_at'] ?? '00:00:00'));
-            $endsAtStr = $this->combineDateTime($examDate, (string) ($eventMeta['ends_at'] ?? '23:59:59'));
             $now = $this->nowString();
 
             $allowedStudentsJson = json_encode($studentIds);
@@ -1705,13 +1910,14 @@ class Integration_model extends CI_Model
 
             if ($existingEvent !== null) {
                 $this->execute(
-                    'UPDATE integration_exam_events SET audience_type = ?, id_jadwal = ?, id_bank = ?, id_tp = ?, id_smt = ?, starts_at = ?, ends_at = ?, allowed_student_ids = ?, allowed_teacher_ids = ?, require_token = ?, last_synced_at = ? WHERE id = ?',
+                    'UPDATE integration_exam_events SET audience_type = ?, id_jadwal = ?, id_bank = ?, id_tp = ?, id_smt = ?, virtual_class_id = ?, starts_at = ?, ends_at = ?, allowed_student_ids = ?, allowed_teacher_ids = ?, require_token = ?, last_synced_at = ? WHERE id = ?',
                     [
                         $audienceType,
                         $idJadwal,
                         $idBank,
                         $idTp,
                         $idSmt,
+                        $virtualClassId,
                         $startsAtStr,
                         $endsAtStr,
                         $allowedStudentsJson,
@@ -1730,7 +1936,7 @@ class Integration_model extends CI_Model
                     'id_bank' => $idBank,
                     'id_tp' => $idTp,
                     'id_smt' => $idSmt,
-                    'virtual_class_id' => null,
+                    'virtual_class_id' => $virtualClassId,
                     'starts_at' => $startsAtStr,
                     'ends_at' => $endsAtStr,
                     'allowed_student_ids' => $allowedStudentsJson,
@@ -1751,6 +1957,7 @@ class Integration_model extends CI_Model
                 'status' => 'ok',
                 'id_bank' => $idBank,
                 'id_jadwal' => $idJadwal,
+                'virtual_class_id' => $virtualClassId,
                 'bank_kode' => $bankKode,
                 'active_term' => $activeTerm,
                 'synced_teachers' => count($teacherIds),
@@ -2170,7 +2377,7 @@ class Integration_model extends CI_Model
             return 0;
         }
 
-        $events = $this->fetchAll('SELECT allowed_student_ids FROM integration_exam_events');
+        $events = $this->fetchAll('SELECT allowed_student_ids FROM integration_exam_events WHERE grading_closed = 0');
         $activeStudentPool = [];
         foreach ($events as $event) {
             foreach ($this->decodeIdArray($event['allowed_student_ids'] ?? null) as $sid) {
@@ -2183,13 +2390,16 @@ class Integration_model extends CI_Model
             if (isset($activeStudentPool[$idSiswa])) {
                 continue;
             }
-            $link = $this->fetchOne('SELECT id, participant_code FROM integration_student_links WHERE id_siswa = ? LIMIT 1', [$idSiswa]);
+            $link = $this->fetchOne('SELECT id, participant_code, is_temporary FROM integration_student_links WHERE id_siswa = ? LIMIT 1', [$idSiswa]);
             if ($link !== null) {
                 $this->execute('UPDATE integration_student_links SET is_active = 0, updated_at = ? WHERE id = ?', [$now, (int) $link['id']]);
                 $siswa = $this->fetchOne('SELECT username FROM master_siswa WHERE id_siswa = ? LIMIT 1', [$idSiswa]);
                 $username = $siswa !== null ? (string) $siswa['username'] : (string) $link['participant_code'];
                 if ($username !== '') {
                     $this->execute('UPDATE users SET active = 0 WHERE username = ?', [$username]);
+                }
+                if ((int) ($link['is_temporary'] ?? 0) === 1) {
+                    $this->execute('UPDATE buku_induk SET status = 4 WHERE id_siswa = ?', [$idSiswa]);
                 }
                 $revoked++;
             }
@@ -2380,27 +2590,50 @@ class Integration_model extends CI_Model
     /**
      * Live lookup against integration_exam_events for a student user.
      *
-     * @return array{id_siswa:?int, is_linked:bool, allowed_jadwal_ids:array<int, int>}
+     * @return array{id_siswa:?int, is_linked:bool, allowed_jadwal_ids:array<int, int>, is_temporary:bool, is_active:bool, expires_at:?string, participant_type:?string}
      */
     public function getAllowedScheduleIdsForStudentUser(int $idUser): array
     {
         $user = $this->fetchOne('SELECT username FROM users WHERE id = ? LIMIT 1', [$idUser]);
         if ($user === null) {
-            return ['id_siswa' => null, 'is_linked' => false, 'allowed_jadwal_ids' => []];
+            return [
+                'id_siswa' => null,
+                'is_linked' => false,
+                'allowed_jadwal_ids' => [],
+                'is_temporary' => false,
+                'is_active' => true,
+                'expires_at' => null,
+                'participant_type' => null,
+            ];
         }
 
         $siswa = $this->fetchOne('SELECT id_siswa FROM master_siswa WHERE username = ? LIMIT 1', [(string) $user['username']]);
         if ($siswa === null) {
-            return ['id_siswa' => null, 'is_linked' => false, 'allowed_jadwal_ids' => []];
+            return [
+                'id_siswa' => null,
+                'is_linked' => false,
+                'allowed_jadwal_ids' => [],
+                'is_temporary' => false,
+                'is_active' => true,
+                'expires_at' => null,
+                'participant_type' => null,
+            ];
         }
 
         $idSiswa = (int) $siswa['id_siswa'];
         $link = $this->findStudentLinkBySiswaId($idSiswa);
         $isLinked = $link !== null;
+        $isTemporary = $link !== null && (int) ($link['is_temporary'] ?? 0) === 1;
+        $isActive = $link === null ? true : ((int) ($link['is_active'] ?? 0) === 1);
+        $expiresAt = $link !== null && ! empty($link['expires_at']) ? (string) $link['expires_at'] : null;
+        $participantType = $link !== null ? (string) ($link['participant_type'] ?? 'student') : null;
 
-        $allEvents = $this->fetchAll('SELECT id_jadwal, allowed_student_ids FROM integration_exam_events');
+        $allEvents = $this->fetchAll('SELECT id_jadwal, allowed_student_ids, grading_closed FROM integration_exam_events');
         $jadwalIds = [];
         foreach ($allEvents as $event) {
+            if ($isTemporary && (int) ($event['grading_closed'] ?? 0) === 1) {
+                continue;
+            }
             $students = $this->decodeIdArray($event['allowed_student_ids'] ?? null);
             if (in_array($idSiswa, $students, true)) {
                 $jadwalIds[] = (int) $event['id_jadwal'];
@@ -2411,6 +2644,10 @@ class Integration_model extends CI_Model
             'id_siswa' => $idSiswa,
             'is_linked' => $isLinked,
             'allowed_jadwal_ids' => array_values(array_unique($jadwalIds)),
+            'is_temporary' => $isTemporary,
+            'is_active' => $isActive,
+            'expires_at' => $expiresAt,
+            'participant_type' => $participantType,
         ];
     }
 
