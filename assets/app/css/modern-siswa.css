@@ -649,3 +649,34 @@ body.siswa-modern-shell .content.overlap {
   background-color: var(--ui-surface-subtle) !important;
   border-color: var(--ui-border) !important;
 }
+
+/* Joyful Pastel EdTech Menu Tiles for Student Dashboard */
+.siswa-menu-tile {
+  border-radius: 20px;
+  padding: 1rem 0.5rem;
+  border: 1px solid transparent;
+}
+.siswa-menu-tile.tone-blue    { background: #eff6ff; border-color: #dbeafe; }
+.siswa-menu-tile.tone-orange  { background: #fff7ed; border-color: #ffedd5; }
+.siswa-menu-tile.tone-emerald { background: #ecfdf5; border-color: #d1fae5; }
+.siswa-menu-tile.tone-violet  { background: #f5f3ff; border-color: #ede9fe; }
+.siswa-menu-tile.tone-sky     { background: #f0f9ff; border-color: #e0f2fe; }
+.siswa-menu-tile.tone-rose    { background: #fff1f2; border-color: #ffe4e6; }
+.siswa-menu-tile.tone-blue .siswa-menu-icon-wrap,
+.siswa-menu-tile.tone-orange .siswa-menu-icon-wrap,
+.siswa-menu-tile.tone-emerald .siswa-menu-icon-wrap,
+.siswa-menu-tile.tone-violet .siswa-menu-icon-wrap,
+.siswa-menu-tile.tone-sky .siswa-menu-icon-wrap,
+.siswa-menu-tile.tone-rose .siswa-menu-icon-wrap {
+  background-color: rgba(255, 255, 255, 0.85);
+  box-shadow: 0 4px 12px -4px rgba(15, 23, 42, 0.1);
+}
+[data-theme="dark"] .siswa-menu-tile.tone-blue    { background: rgba(37, 99, 235, 0.16); border-color: rgba(59, 130, 246, 0.24); }
+[data-theme="dark"] .siswa-menu-tile.tone-orange  { background: rgba(249, 115, 22, 0.16); border-color: rgba(251, 146, 60, 0.24); }
+[data-theme="dark"] .siswa-menu-tile.tone-emerald { background: rgba(16, 185, 129, 0.15); border-color: rgba(52, 211, 153, 0.24); }
+[data-theme="dark"] .siswa-menu-tile.tone-violet  { background: rgba(124, 58, 237, 0.16); border-color: rgba(167, 139, 250, 0.24); }
+[data-theme="dark"] .siswa-menu-tile.tone-sky     { background: rgba(2, 132, 199, 0.16); border-color: rgba(56, 189, 248, 0.24); }
+[data-theme="dark"] .siswa-menu-tile.tone-rose    { background: rgba(244, 63, 94, 0.15); border-color: rgba(251, 113, 133, 0.24); }
+[data-theme="dark"] .siswa-menu-tile .siswa-menu-icon-wrap {
+  background-color: rgba(15, 23, 42, 0.45);
+}

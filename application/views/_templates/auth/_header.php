@@ -29,7 +29,7 @@
     <link rel="stylesheet" href="<?= base_url() ?>/assets/plugins/icheck-bootstrap/icheck-bootstrap.min.css">
     <link rel="stylesheet" href="<?= base_url() ?>/assets/adminlte/dist/css/adminlte.min.css">
     <link rel="stylesheet" href="<?= base_url() ?>/assets/app/css/mystyle.css">
-    <link rel="stylesheet" href="<?= base_url() ?>/assets/app/css/modern-ui.css?v=20261222-2">
+    <link rel="stylesheet" href="<?= base_url() ?>/assets/app/css/modern-ui.css?v=20261222-3">
 
     <script src="<?= base_url() ?>/assets/plugins/jquery/jquery.min.js"></script>
 </head>

@@ -416,6 +416,178 @@
     }
   }
 
+  function initMiniCalendar() {
+    var containers = document.querySelectorAll('[data-mini-calendar]');
+    if (!containers.length) return;
+
+    var months = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+    var weekdays = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
+
+    for (var idx = 0; idx < containers.length; idx++) {
+      (function (el) {
+        var now = new Date();
+        var viewYear = now.getFullYear();
+        var viewMonth = now.getMonth();
+
+        function render() {
+          var firstDay = new Date(viewYear, viewMonth, 1);
+          var startOffset = (firstDay.getDay() + 6) % 7; // Monday = 0
+          var daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+          var prevMonthDays = new Date(viewYear, viewMonth, 0).getDate();
+
+          var html = '<div class="ed-cal-head">' +
+            '<div class="ed-cal-month">' + months[viewMonth] + ' ' + viewYear + '</div>' +
+            '<div class="ed-cal-nav">' +
+              '<button type="button" class="ed-cal-btn js-cal-prev" aria-label="Bulan sebelumnya"><i class="fas fa-chevron-left"></i></button>' +
+              '<button type="button" class="ed-cal-btn js-cal-next" aria-label="Bulan berikutnya"><i class="fas fa-chevron-right"></i></button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="ed-cal-weekdays">';
+
+          for (var w = 0; w < 7; w++) {
+            html += '<span>' + weekdays[w] + '</span>';
+          }
+          html += '</div><div class="ed-cal-days">';
+
+          for (var p = startOffset - 1; p >= 0; p--) {
+            html += '<span class="ed-cal-day is-other">' + (prevMonthDays - p) + '</span>';
+          }
+
+          for (var d = 1; d <= daysInMonth; d++) {
+            var isToday = (viewYear === now.getFullYear() && viewMonth === now.getMonth() && d === now.getDate());
+            var dow = (startOffset + d - 1) % 7;
+            var isWeekend = (dow === 6);
+            var cls = 'ed-cal-day' + (isToday ? ' is-today' : '') + (isWeekend && !isToday ? ' is-weekend' : '');
+            html += '<span class="' + cls + '">' + d + '</span>';
+          }
+
+          var totalCells = startOffset + daysInMonth;
+          var trailing = totalCells % 7 === 0 ? 0 : (7 - (totalCells % 7));
+          for (var t = 1; t <= trailing; t++) {
+            html += '<span class="ed-cal-day is-other">' + t + '</span>';
+          }
+
+          html += '</div>';
+          el.innerHTML = html;
+
+          var prevBtn = el.querySelector('.js-cal-prev');
+          var nextBtn = el.querySelector('.js-cal-next');
+          if (prevBtn) {
+            prevBtn.addEventListener('click', function () {
+              viewMonth--;
+              if (viewMonth < 0) { viewMonth = 11; viewYear--; }
+              render();
+            });
+          }
+          if (nextBtn) {
+            nextBtn.addEventListener('click', function () {
+              viewMonth++;
+              if (viewMonth > 11) { viewMonth = 0; viewYear++; }
+              render();
+            });
+          }
+        }
+
+        render();
+      })(containers[idx]);
+    }
+  }
+
+  var activeChart = null;
+  function initDashboardChart() {
+    var canvas = document.getElementById('edOverviewChart');
+    if (!canvas || typeof window.Chart === 'undefined') return;
+
+    var labels = [];
+    var values = [];
+    try {
+      labels = JSON.parse(canvas.getAttribute('data-chart-labels') || '[]');
+      values = JSON.parse(canvas.getAttribute('data-chart-values') || '[]');
+    } catch (e) {
+      return;
+    }
+    if (!labels.length) return;
+
+    var isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+    var gridColor = isDark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(15, 23, 42, 0.06)';
+    var tickColor = isDark ? '#94a3b8' : '#64748b';
+    var palette = ['#2563eb', '#3b82f6', '#0284c7', '#10b981', '#7c3aed', '#f97316', '#f59e0b', '#0ea5e9'];
+    var colors = values.map(function (_, i) { return palette[i % palette.length]; });
+
+    if (activeChart && typeof activeChart.destroy === 'function') {
+      activeChart.destroy();
+    }
+
+    var ctx = canvas.getContext('2d');
+    // Chart.js v2.9.3 compatible options
+    activeChart = new window.Chart(ctx, {
+      type: 'bar',
+      data: {
+        labels: labels,
+        datasets: [{
+          label: 'Jumlah Data',
+          data: values,
+          backgroundColor: colors,
+          hoverBackgroundColor: '#ea580c',
+          borderWidth: 0,
+          barPercentage: 0.62,
+          categoryPercentage: 0.72
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        legend: { display: false },
+        tooltips: {
+          backgroundColor: isDark ? '#1e293b' : '#0f172a',
+          titleFontFamily: "'Plus Jakarta Sans', sans-serif",
+          bodyFontFamily: "'JetBrains Mono', monospace",
+          cornerRadius: 10,
+          xPadding: 12,
+          yPadding: 10,
+          displayColors: true
+        },
+        scales: {
+          xAxes: [{
+            gridLines: { display: false, drawBorder: false },
+            ticks: {
+              fontColor: tickColor,
+              fontFamily: "'Plus Jakarta Sans', sans-serif",
+              fontSize: 11,
+              fontStyle: '600'
+            }
+          }],
+          yAxes: [{
+            gridLines: {
+              color: gridColor,
+              zeroLineColor: gridColor,
+              borderDash: [4, 4],
+              drawBorder: false
+            },
+            ticks: {
+              beginAtZero: true,
+              fontColor: tickColor,
+              fontFamily: "'JetBrains Mono', monospace",
+              fontSize: 11,
+              maxTicksLimit: 5,
+              precision: 0
+            }
+          }]
+        }
+      }
+    });
+  }
+
+  // Re-theme Chart.js when theme toggles
+  var origApply = theme.apply;
+  theme.apply = function (mode) {
+    var result = origApply.call(theme, mode);
+    if (document.getElementById('edOverviewChart')) {
+      setTimeout(initDashboardChart, 20);
+    }
+    return result;
+  };
+
   // Expose public API
   window.GarudaUI = {
     theme: theme,
@@ -425,7 +597,9 @@
     initMobileScheduleDayFilter: initMobileScheduleDayFilter,
     initCommandPalette: initCommandPalette,
     initCopyToken: initCopyToken,
-    initClassScheduleSwitcher: initClassScheduleSwitcher
+    initClassScheduleSwitcher: initClassScheduleSwitcher,
+    initMiniCalendar: initMiniCalendar,
+    initDashboardChart: initDashboardChart
   };
 
   // Immediate theme sync
@@ -440,6 +614,8 @@
     initCommandPalette();
     initCopyToken();
     initClassScheduleSwitcher();
+    initMiniCalendar();
+    initDashboardChart();
     // Refresh live schedule highlight every 60s
     setInterval(function () {
       highlightActiveSchedule(document);

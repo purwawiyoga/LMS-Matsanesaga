@@ -3,15 +3,25 @@
     <section class="content p-0">
         <div class="ui-dash-wrap">
             <?php
-            $toneMap = [
-                'bg-blue' => '', 'blue' => '',
-                'bg-green' => 'tone-success', 'green' => 'tone-success', 'success' => 'tone-success',
-                'bg-yellow' => 'tone-warning', 'yellow' => 'tone-warning', 'warning' => 'tone-warning',
-                'bg-red' => 'tone-danger', 'red' => 'tone-danger', 'danger' => 'tone-danger',
-                'bg-orange' => 'tone-accent', 'orange' => 'tone-accent',
-                'bg-cyan' => 'tone-info', 'cyan' => 'tone-info', 'info' => 'tone-info', 'teal' => 'tone-info',
-                'bg-purple' => 'tone-purple', 'purple' => 'tone-purple', 'indigo' => 'tone-purple'
-            ];
+            $glassTones = ['p-sky', 'p-orange', 'p-mint', 'p-violet', 'p-pink'];
+            $tlTones = ['tl-blue', 'tl-orange', 'tl-emerald', 'tl-violet', 'tl-sky'];
+
+            $chartLabels = [];
+            $chartValues = [];
+            foreach ($info_box as $info) {
+                $chartLabels[] = (string) $info->title;
+                $chartValues[] = (int) $info->total;
+            }
+            $cbtReadyCount = 0;
+            $cbtTotalCount = count($ujian_box);
+            foreach ($ujian_box as $ub) {
+                if ((int) $ub->total > 0) $cbtReadyCount++;
+                $chartLabels[] = (string) $ub->title;
+                $chartValues[] = (int) $ub->total;
+            }
+            $cbtReadyPct = $cbtTotalCount > 0 ? (int) round(($cbtReadyCount / $cbtTotalCount) * 100) : 0;
+            $ringDash = round(($cbtReadyPct / 100) * 125.66, 1);
+
             $gradeSet = [];
             foreach ($kelases as $kLabel) {
                 $parts = preg_split('/\s+/', trim((string) $kLabel));
@@ -19,99 +29,169 @@
                 $gradeSet[$g] = true;
             }
             $gradeKeys = array_keys($gradeSet);
+            $guruDisplayName = isset($guru->nama_guru) && $guru->nama_guru ? $guru->nama_guru : 'Guru';
             ?>
 
-            <header class="ui-page-header">
-                <div>
-                    <div class="ui-page-eyebrow">
-                        <span class="ui-dot"></span>
-                        <span><?= buat_tanggal(date('D, d M Y')) ?></span>
-                    </div>
-                    <h1 class="ui-page-title">Dashboard Guru</h1>
-                    <p class="ui-page-sub">Kelola materi, jadwal mengajar, dan pantau pelaksanaan ujian dengan cepat.</p>
-                </div>
-                <div class="ui-quick-actions">
-                    <a href="<?= base_url('kelasmateri/materi') ?>" class="ui-quick-btn">
-                        <i class="fas fa-book-open"></i><span>Materi</span>
-                    </a>
-                    <a href="<?= base_url('cbtbanksoal') ?>" class="ui-quick-btn">
-                        <i class="far fa-folder-open"></i><span>Bank Soal</span>
-                    </a>
-                    <a href="<?= base_url('cbtjadwal') ?>" class="ui-quick-btn is-primary">
-                        <i class="far fa-calendar-alt"></i><span>Jadwal Ujian</span>
-                    </a>
-                </div>
-            </header>
-
-            <div class="ui-kpi-bento">
-                <?php foreach ($info_box as $info) :
-                    $tone = $toneMap[$info->box ?? ''] ?? '';
-                    ?>
-                    <div class="ui-kpi-card <?= $tone ?>">
-                        <div class="ui-kpi-top">
-                            <span class="ui-kpi-label"><?= $info->title; ?></span>
-                            <span class="ui-kpi-icon">
-                                <i class="fa fa-<?= $info->icon ?>"></i>
-                            </span>
+            <div class="ed-bento-shell">
+                <aside class="ed-royal-panel" aria-label="Ringkasan Guru">
+                    <div class="ed-royal-inner">
+                        <div class="ed-royal-kicker">
+                            <span class="ed-live-dot"></span>
+                            <span><?= buat_tanggal(date('D, d M Y')) ?></span>
                         </div>
-                        <div class="ui-kpi-value"><?= $info->total; ?></div>
-                    </div>
-                <?php endforeach; ?>
-            </div>
+                        <h1 class="ed-royal-title">Halo, <?= html_escape($guruDisplayName) ?></h1>
+                        <p class="ed-royal-sub">Kelola materi, jadwal mengajar, dan pantau pelaksanaan ujian dengan cepat.</p>
 
-            <div class="row">
-                <div class="col-lg-5 col-xl-4">
-                    <div class="card">
-                        <div class="card-header d-flex align-items-center justify-content-between">
-                            <div class="card-title mb-0 d-flex align-items-center" style="gap: 0.6rem;">
-                                <span class="ui-card-icon"><i class="far fa-clock"></i></span>
-                                <span>Jadwal Hari Ini</span>
-                            </div>
-                            <a href="<?= base_url('kelasjadwal') ?>" class="btn btn-sm btn-outline-secondary" title="Lihat semua jadwal">
-                                <i class="fas fa-external-link-alt"></i>
+                        <div class="ed-royal-stat-grid">
+                            <?php foreach ($info_box as $vIdx => $info) :
+                                $gTone = $glassTones[$vIdx % count($glassTones)];
+                                ?>
+                                <div class="ed-glass-stat" <?= (count($info_box) % 2 === 1 && $vIdx === count($info_box) - 1) ? 'style="grid-column: span 2;"' : '' ?>>
+                                    <span class="ed-glass-icon <?= $gTone ?>">
+                                        <i class="fa fa-<?= $info->icon ?>"></i>
+                                    </span>
+                                    <div>
+                                        <div class="ed-glass-val"><?= $info->total; ?></div>
+                                        <div class="ed-glass-lbl"><?= $info->title; ?></div>
+                                    </div>
+                                </div>
+                            <?php endforeach; ?>
+                        </div>
+
+                        <div class="ed-royal-divider"></div>
+                        <div class="ed-royal-actions-title">Aksi Cepat</div>
+                        <div class="ed-royal-actions">
+                            <a href="<?= base_url('cbtbanksoal') ?>" class="ed-royal-action-btn is-accent">
+                                <span><i class="far fa-folder-open mr-2"></i>Bank Soal CBT</span>
+                                <i class="fas fa-arrow-right"></i>
+                            </a>
+                            <a href="<?= base_url('kelasmateri/materi') ?>" class="ed-royal-action-btn">
+                                <span><i class="fas fa-book-open mr-2"></i>Materi Kelas</span>
+                                <i class="fas fa-arrow-right"></i>
+                            </a>
+                            <a href="<?= base_url('cbtjadwal') ?>" class="ed-royal-action-btn">
+                                <span><i class="far fa-calendar-alt mr-2"></i>Jadwal Ujian</span>
+                                <i class="fas fa-arrow-right"></i>
                             </a>
                         </div>
-                        <div class="card-body p-0">
-                            <?php if (count($kelases) > 0): ?>
-                                <div class="ui-class-switcher">
-                                    <?php if (count($gradeKeys) > 1): ?>
-                                        <div class="ui-grade-pills" role="group" aria-label="Filter Tingkat">
-                                            <button type="button" class="ui-grade-pill is-active js-grade-pill" data-grade="all">Semua</button>
-                                            <?php foreach ($gradeKeys as $gk): ?>
-                                                <button type="button" class="ui-grade-pill js-grade-pill" data-grade="<?= html_escape($gk) ?>">Tingkat <?= html_escape($gk) ?></button>
-                                            <?php endforeach; ?>
-                                        </div>
-                                    <?php endif; ?>
-                                    <select class="custom-select ui-class-select js-class-select" aria-label="Pilih Kelas">
-                                        <?php foreach ($kelases as $ky => $kelas) :
-                                            $parts = preg_split('/\s+/', trim((string) $kelas));
-                                            $g = isset($parts[0]) && $parts[0] !== '' ? strtoupper($parts[0]) : 'Lain';
-                                            ?>
-                                            <option value="tab_<?= $ky ?>" data-grade="<?= html_escape($g) ?>"><?= html_escape($kelas) ?></option>
-                                        <?php endforeach; ?>
-                                    </select>
-                                </div>
-                            <?php endif; ?>
+                    </div>
+                </aside>
 
-                            <?php if (count($jadwals) > 0 && count($kbms) > 0): ?>
-                                <div class="tab-content">
-                                    <?php
-                                    $no = 1;
-                                    foreach ($kelases as $ky => $kelas) :
-                                        $arrIst = [];
-                                        if (isset($kbms[$ky]->istirahat)) {
-                                            foreach ($kbms[$ky]->istirahat as $istirahat) {
-                                                array_push($arrIst, $istirahat['ist']);
-                                                $arrDur[$istirahat['ist']] = $istirahat['dur'];
+                <div class="ed-main-col">
+                    <div class="ed-top-row">
+                        <div class="ed-surface-card">
+                            <div class="ed-card-head">
+                                <div class="ed-card-title-wrap">
+                                    <span class="ui-card-icon"><i class="fas fa-chart-bar"></i></span>
+                                    <div>
+                                        <h2 class="ed-card-title">Statistik Mengajar &amp; CBT</h2>
+                                        <p class="ed-card-sub">Ringkasan kelas, materi, dan perangkat ujian</p>
+                                    </div>
+                                </div>
+                                <span class="ed-legend-pill">
+                                    <span class="ed-legend-dot" style="background: #2563eb;"></span>
+                                    <span>Aktif</span>
+                                </span>
+                            </div>
+                            <div class="ed-chart-box">
+                                <canvas id="edOverviewChart"
+                                        data-chart-labels='<?= html_escape(json_encode($chartLabels)) ?>'
+                                        data-chart-values='<?= html_escape(json_encode($chartValues)) ?>'></canvas>
+                            </div>
+                        </div>
+
+                        <div class="ed-token-spotlight">
+                            <div class="ed-token-head">
+                                <span class="ed-token-badge">
+                                    <i class="fas fa-key"></i> Token Ujian
+                                </span>
+                                <div class="ed-ring">
+                                    <svg viewBox="0 0 48 48">
+                                        <circle cx="24" cy="24" r="20" fill="none" stroke="rgba(249,115,22,0.22)" stroke-width="5"></circle>
+                                        <circle cx="24" cy="24" r="20" fill="none" stroke="#ea580c" stroke-width="5" stroke-linecap="round"
+                                                stroke-dasharray="<?= $ringDash ?> 125.66"></circle>
+                                    </svg>
+                                    <span class="ed-ring-val"><?= $cbtReadyPct ?>%</span>
+                                </div>
+                            </div>
+
+                            <div class="d-flex flex-wrap align-items-center justify-content-between" style="gap: 0.65rem;">
+                                <div class="ed-token-big" id="token-view"><?= $token->token != null ? $token->token : '------' ?></div>
+                                <div class="d-flex align-items-center" style="gap: 0.4rem;">
+                                    <button type="button" class="ui-token-copy js-copy-token">
+                                        <i class="far fa-copy"></i><span>Salin</span>
+                                    </button>
+                                    <button type="button" class="ui-token-copy d-none" id="refresh-token">
+                                        <i class="fa fa-refresh"></i><span>Segarkan</span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="ed-mini-cbt-grid">
+                                <?php foreach ($ujian_box as $info) : ?>
+                                    <div class="ed-mini-cbt-pill">
+                                        <span class="ed-mini-cbt-lbl"><?= $info->title; ?></span>
+                                        <span class="ed-mini-cbt-num"><?= $info->total; ?></span>
+                                    </div>
+                                <?php endforeach; ?>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="ed-bottom-row">
+                        <div class="d-flex flex-column" style="gap: 1.25rem; min-width: 0;">
+                            <div class="ed-surface-card p-0 overflow-hidden">
+                                <div class="ed-card-head px-4 pt-3 pb-2 mb-0">
+                                    <div class="ed-card-title-wrap">
+                                        <span class="ui-card-icon tone-info"><i class="far fa-clock"></i></span>
+                                        <div>
+                                            <h2 class="ed-card-title">Jadwal Hari Ini</h2>
+                                            <p class="ed-card-sub">Timeline jam pelajaran hari ini</p>
+                                        </div>
+                                    </div>
+                                    <a href="<?= base_url('kelasjadwal') ?>" class="btn btn-sm btn-outline-secondary" title="Lihat semua jadwal">
+                                        <i class="fas fa-external-link-alt"></i>
+                                    </a>
+                                </div>
+
+                                <?php if (count($kelases) > 0): ?>
+                                    <div class="ui-class-switcher">
+                                        <?php if (count($gradeKeys) > 1): ?>
+                                            <div class="ui-grade-pills" role="group" aria-label="Filter Tingkat">
+                                                <button type="button" class="ui-grade-pill is-active js-grade-pill" data-grade="all">Semua</button>
+                                                <?php foreach ($gradeKeys as $gk): ?>
+                                                    <button type="button" class="ui-grade-pill js-grade-pill" data-grade="<?= html_escape($gk) ?>">Kelas <?= html_escape($gk) ?></button>
+                                                <?php endforeach; ?>
+                                            </div>
+                                        <?php endif; ?>
+                                        <select class="custom-select ui-class-select js-class-select" aria-label="Pilih Kelas">
+                                            <?php foreach ($kelases as $ky => $kelas) :
+                                                $parts = preg_split('/\s+/', trim((string) $kelas));
+                                                $g = isset($parts[0]) && $parts[0] !== '' ? strtoupper($parts[0]) : 'Lain';
+                                                ?>
+                                                <option value="tab_<?= $ky ?>" data-grade="<?= html_escape($g) ?>"><?= html_escape($kelas) ?></option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                    </div>
+                                <?php endif; ?>
+
+                                <?php if (count($jadwals) > 0 && count($kbms) > 0): ?>
+                                    <div class="tab-content">
+                                        <?php
+                                        $no = 1;
+                                        foreach ($kelases as $ky => $kelas) :
+                                            $arrIst = [];
+                                            if (isset($kbms[$ky]->istirahat)) {
+                                                foreach ($kbms[$ky]->istirahat as $istirahat) {
+                                                    array_push($arrIst, $istirahat['ist']);
+                                                    $arrDur[$istirahat['ist']] = $istirahat['dur'];
+                                                }
                                             }
-                                        }
-                                        $active = $no == 1 ? 'active' : '';
-                                        ?>
-                                        <div class="tab-pane js-schedule-pane <?= $active ?>" id="tab_<?= $ky ?>">
-                                            <?php if (isset($kbms[$ky])) : ?>
-                                                <div class="table-responsive">
-                                                    <table class="w-100 table mb-0">
-                                                        <tbody>
+                                            $active = $no == 1 ? 'active' : '';
+                                            ?>
+                                            <div class="tab-pane js-schedule-pane <?= $active ?>" id="tab_<?= $ky ?>">
+                                                <?php if (isset($kbms[$ky])) : ?>
+                                                    <div class="ed-timeline-list">
                                                         <?php
                                                         $jamMulai = new DateTime($kbms[$ky]->kbm_jam_mulai);
                                                         $jamSampai = new DateTime($kbms[$ky]->kbm_jam_mulai);
@@ -121,116 +201,66 @@
                                                                 $jamSampai->add(new DateInterval('PT' . $arrDur[$jamke] . 'M'));
                                                                 $tr = $jamMulai->format('H:i') . ' - ' . $jamSampai->format('H:i');
                                                                 ?>
-                                                                <tr class="jam" data-jamke="<?= $jamke ?>" data-time-range="<?= $tr ?>">
-                                                                    <td class="align-middle ui-mono text-muted" width="130" style="font-size: 0.8rem;"><?= $tr ?></td>
-                                                                    <td class="align-middle js-live-slot-target">
-                                                                        <span class="badge" style="background: var(--ui-accent-soft); color: var(--ui-accent); font-weight: 700;">ISTIRAHAT</span>
-                                                                    </td>
-                                                                </tr>
+                                                                <div class="ed-timeline-item tl-break jam" data-jamke="<?= $jamke ?>" data-time-range="<?= $tr ?>">
+                                                                    <span class="ed-timeline-time"><?= $tr ?></span>
+                                                                    <div class="ed-timeline-body js-live-slot-target">
+                                                                        <span class="ed-timeline-subject" style="color: #b45309;">ISTIRAHAT</span>
+                                                                    </div>
+                                                                </div>
                                                                 <?php
                                                                 $jamMulai->add(new DateInterval('PT' . $arrDur[$jamke] . 'M'));
                                                             else :
                                                                 $jamSampai->add(new DateInterval('PT' . $kbms[$ky]->kbm_jam_pel . 'M'));
                                                                 $tr = $jamMulai->format('H:i') . ' - ' . $jamSampai->format('H:i');
+                                                                $tlColor = $tlTones[$i % count($tlTones)];
                                                                 ?>
-                                                                <tr class="jam" data-jamke="<?= $jamke ?>" data-time-range="<?= $tr ?>">
-                                                                    <td class="align-middle ui-mono text-muted" width="130" style="font-size: 0.8rem;"><?= $tr ?></td>
-                                                                    <td class="align-middle font-weight-bold js-live-slot-target">
-                                                                        <?= $jadwals[$ky][$jamke]->kode != null ? $jadwals[$ky][$jamke]->kode : '--' ?>
-                                                                    </td>
-                                                                </tr>
+                                                                <div class="ed-timeline-item <?= $tlColor ?> jam" data-jamke="<?= $jamke ?>" data-time-range="<?= $tr ?>">
+                                                                    <span class="ed-timeline-time"><?= $tr ?></span>
+                                                                    <div class="ed-timeline-body js-live-slot-target">
+                                                                        <span class="ed-timeline-subject">
+                                                                            <?= $jadwals[$ky][$jamke]->kode != null ? $jadwals[$ky][$jamke]->kode : '--' ?>
+                                                                        </span>
+                                                                    </div>
+                                                                </div>
                                                                 <?php
                                                                 $jamMulai->add(new DateInterval('PT' . $kbms[$ky]->kbm_jam_pel . 'M'));
                                                             endif;
                                                         endfor; ?>
-                                                        </tbody>
-                                                    </table>
-                                                </div>
-                                            <?php else: ?>
-                                                <div class="p-3">
-                                                    <div class="ui-empty-state">
-                                                        <span class="ui-empty-icon"><i class="far fa-calendar"></i></span>
-                                                        <div class="ui-empty-title">Belum Ada Jadwal</div>
-                                                        <p class="ui-empty-desc">Jadwal untuk kelas <?= html_escape($kelas) ?> belum dibuat.</p>
                                                     </div>
-                                                </div>
-                                            <?php endif; ?>
-                                        </div>
-                                        <?php $no++; endforeach; ?>
-                                </div>
-                            <?php else: ?>
-                                <div class="p-3">
-                                    <div class="ui-empty-state">
-                                        <span class="ui-empty-icon"><i class="far fa-calendar-times"></i></span>
-                                        <div class="ui-empty-title">Tidak Ada Jadwal Hari Ini</div>
-                                        <p class="ui-empty-desc">Belum ada jam pelajaran aktif untuk hari ini.</p>
-                                    </div>
-                                </div>
-                            <?php endif; ?>
-                        </div>
-                    </div>
-
-                    <div class="card">
-                        <div class="card-header d-flex align-items-center justify-content-between">
-                            <div class="card-title mb-0 d-flex align-items-center" style="gap: 0.6rem;">
-                                <span class="ui-card-icon tone-success"><i class="fas fa-history"></i></span>
-                                <span>Aktivitas Terbaru</span>
-                            </div>
-                        </div>
-                        <div class="card-body">
-                            <div id="log-list"></div>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="col-lg-7 col-xl-8">
-                    <div class="card">
-                        <div class="card-header d-flex flex-wrap align-items-center justify-content-between" style="gap: 0.5rem;">
-                            <div class="card-title mb-0 d-flex align-items-center" style="gap: 0.6rem;">
-                                <span class="ui-card-icon tone-accent"><i class="fas fa-graduation-cap"></i></span>
-                                <span>Hub Penilaian &amp; CBT</span>
-                            </div>
-                        </div>
-                        <div class="card-body">
-                            <div class="ui-cbt-hub-grid mb-4">
-                                <div class="ui-token-card">
-                                    <div class="ui-token-label">
-                                        <span><i class="fas fa-key mr-1"></i>Token Ujian</span>
-                                    </div>
-                                    <div class="ui-token-code" id="token-view"><?= $token->token != null ? $token->token : '------' ?></div>
-                                    <div class="ui-token-actions">
-                                        <button type="button" class="ui-token-copy js-copy-token">
-                                            <i class="far fa-copy"></i><span>Salin</span>
-                                        </button>
-                                        <button type="button" class="ui-token-copy d-none" id="refresh-token">
-                                            <i class="fa fa-refresh"></i><span>Segarkan</span>
-                                        </button>
-                                    </div>
-                                </div>
-
-                                <div class="ui-cbt-metrics">
-                                    <?php
-                                    $metricIcons = ['fa-door-open', 'fa-clock', 'fa-folder-open', 'fa-calendar-check'];
-                                    foreach ($ujian_box as $idx => $info) :
-                                        $mIcon = $metricIcons[$idx % count($metricIcons)];
-                                        ?>
-                                        <div class="ui-cbt-metric-tile">
-                                            <span class="ui-cbt-metric-icon"><i class="fas <?= $mIcon ?>"></i></span>
-                                            <div>
-                                                <div class="ui-cbt-metric-label"><?= $info->title; ?></div>
-                                                <div class="ui-cbt-metric-value"><?= $info->total; ?></div>
+                                                <?php else: ?>
+                                                    <div class="p-3">
+                                                        <div class="ui-empty-state">
+                                                            <span class="ui-empty-icon"><i class="far fa-calendar"></i></span>
+                                                            <div class="ui-empty-title">Belum Ada Jadwal</div>
+                                                            <p class="ui-empty-desc">Jadwal untuk kelas <?= html_escape($kelas) ?> belum dibuat.</p>
+                                                        </div>
+                                                    </div>
+                                                <?php endif; ?>
                                             </div>
+                                            <?php $no++; endforeach; ?>
+                                    </div>
+                                <?php else: ?>
+                                    <div class="p-3">
+                                        <div class="ui-empty-state">
+                                            <span class="ui-empty-icon"><i class="far fa-calendar-times"></i></span>
+                                            <div class="ui-empty-title">Tidak Ada Jadwal Hari Ini</div>
+                                            <p class="ui-empty-desc">Belum ada jam pelajaran aktif untuk hari ini.</p>
                                         </div>
-                                    <?php endforeach; ?>
-                                </div>
+                                    </div>
+                                <?php endif; ?>
                             </div>
 
-                            <div class="d-flex align-items-center justify-content-between mb-2">
-                                <h6 class="font-weight-bold mb-0" style="font-size: 0.84rem; letter-spacing: 0.03em; text-transform: uppercase; color: var(--ui-text-muted);">
-                                    Penilaian Hari Ini
-                                </h6>
-                            </div>
-                                <div class="col-12 table-responsive">
+                            <div class="ed-surface-card">
+                                <div class="ed-card-head">
+                                    <div class="ed-card-title-wrap">
+                                        <span class="ui-card-icon tone-accent"><i class="fas fa-graduation-cap"></i></span>
+                                        <div>
+                                            <h2 class="ed-card-title">Penilaian Hari Ini</h2>
+                                            <p class="ed-card-sub">Daftar ruang, sesi, dan pengawas aktif</p>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="table-responsive">
                                     <?php
                                     $no = 1;
                                     $jadwal_ujian = $jadwals_ujian[date('Y-m-d')] ?? [];
@@ -306,26 +336,49 @@
                                 </div>
                             </div>
                         </div>
+
+                        <div class="d-flex flex-column" style="gap: 1.25rem; min-width: 0;">
+                            <div class="ed-surface-card" data-mini-calendar></div>
+
+                            <div class="ed-surface-card">
+                                <div class="ed-card-head mb-2">
+                                    <div class="ed-card-title-wrap">
+                                        <span class="ui-card-icon tone-success"><i class="fas fa-history"></i></span>
+                                        <div>
+                                            <h2 class="ed-card-title">Aktivitas Terbaru</h2>
+                                            <p class="ed-card-sub">Log tindakan &amp; pembaruan</p>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div id="log-list"></div>
+                            </div>
+                        </div>
                     </div>
-                    <div class="card card-light my-shadow mb-3">
-                        <div class="card-header"><b>INFO/PENGUMUMAN</b></div>
-                        <div class="card-body">
-                            <div class="konten-pengumuman">
-                                <div id="pengumuman">
+
+                    <div class="ed-surface-card">
+                        <div class="ed-card-head mb-2">
+                            <div class="ed-card-title-wrap">
+                                <span class="ui-card-icon tone-purple"><i class="fas fa-bullhorn"></i></span>
+                                <div>
+                                    <h2 class="ed-card-title">Info &amp; Pengumuman</h2>
                                 </div>
-                                <p id="loading-post" class="text-center d-none">
-                                    <br/><i class="fa fa-spin fa-circle-o-notch"></i> Loading....
-                                </p>
-                                <div id="loadmore-post"
-                                     onclick="getPosts()"
-                                     class="text-center mt-4 loadmore d-none">
-                                    <div class="btn btn-default">Muat Pengumuman lainnya ...</div>
-                                </div>
+                            </div>
+                        </div>
+                        <div class="konten-pengumuman">
+                            <div id="pengumuman"></div>
+                            <p id="loading-post" class="text-center d-none">
+                                <br/><i class="fa fa-spin fa-circle-o-notch"></i> Loading....
+                            </p>
+                            <div id="loadmore-post"
+                                 onclick="getPosts()"
+                                 class="text-center mt-4 loadmore d-none">
+                                <div class="btn btn-default">Muat Pengumuman lainnya ...</div>
                             </div>
                         </div>
                     </div>
                 </div>
             </div>
+        </div>
     </section>
 </div>
 

@@ -111,7 +111,7 @@
 
 <script src="<?= base_url() ?>/assets/plugins/bs-custom-file-input/bs-custom-file-input.min.js"></script>
 <script defer src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
-<script src="<?= base_url() ?>/assets/app/js/modern-ui.js?v=20261222-2"></script>
+<script src="<?= base_url() ?>/assets/app/js/modern-ui.js?v=20261222-3"></script>
 
 <!-- Custom JS -->
 <script type="text/javascript">
