@@ -218,7 +218,7 @@
                                                                     <span class="ed-timeline-time"><?= $tr ?></span>
                                                                     <div class="ed-timeline-body js-live-slot-target">
                                                                         <span class="ed-timeline-subject">
-                                                                            <?= $jadwals[$ky][$jamke]->kode != null ? $jadwals[$ky][$jamke]->kode : '--' ?>
+                                                                            <?= isset($jadwals[$ky][$jamke]) && $jadwals[$ky][$jamke]->kode != null ? $jadwals[$ky][$jamke]->kode : '--' ?>
                                                                         </span>
                                                                     </div>
                                                                 </div>
