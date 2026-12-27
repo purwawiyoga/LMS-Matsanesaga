@@ -1057,12 +1057,30 @@ require_once APPPATH . 'controllers' . DIRECTORY_SEPARATOR . 'Sso.php';
         );
     }
 
-    // 9. Stage-3 regression: verify sidebar & student dashboard views reflect agreed menu layout
+    // 9. Stage-3 regression: verify sidebar, shared read-only UI guard, & student dashboard views reflect agreed menu layout
+    $readonlyGuardFile = dirname(__DIR__) . '/application/views/_templates/readonly_synced_guard.php';
+    garuda_test_assert(is_file($readonlyGuardFile), 'Shared readonly_synced_guard.php partial must exist');
+    $readonlyGuard = (string) file_get_contents($readonlyGuardFile);
+    garuda_test_assert(
+        str_contains($readonlyGuard, 'gcbt-readonly-synced')
+        && str_contains($readonlyGuard, 'MutationObserver')
+        && str_contains($readonlyGuard, 'ajaxComplete')
+        && str_contains($readonlyGuard, 'button[type="submit"]')
+        && str_contains($readonlyGuard, '[data-toggle="modal"]')
+        && str_contains($readonlyGuard, '.btn-edit')
+        && str_contains($readonlyGuard, '.btn-hapus')
+        && str_contains($readonlyGuard, '.fa-eye')
+        && str_contains($readonlyGuard, 'reload')
+        && str_contains($readonlyGuard, 'cetak'),
+        'readonly_synced_guard.php must hide/disable mutating controls dynamically while preserving view/reload/print'
+    );
+
     $adminSidebar = (string) file_get_contents(dirname(__DIR__) . '/application/views/_templates/dashboard/sidebar.php');
     garuda_test_assert(str_contains($adminSidebar, 'DATA SINKRON APP (HANYA BACA)'), 'Admin sidebar must group synced menus under DATA SINKRON APP (HANYA BACA)');
-    garuda_test_assert(str_contains($adminSidebar, 'readonly-sync-banner'), 'Admin sidebar must render read-only notice banner');
+    garuda_test_assert(str_contains($adminSidebar, 'readonly_synced_guard.php'), 'Admin sidebar must include shared readonly_synced_guard.php');
 
     $guruSidebar = (string) file_get_contents(dirname(__DIR__) . '/application/views/members/guru/templates/sidebar.php');
+    garuda_test_assert(str_contains($guruSidebar, 'readonly_synced_guard.php'), 'Guru sidebar must include shared readonly_synced_guard.php');
     garuda_test_assert(! str_contains($guruSidebar, "'header': 'PENILAIAN'"), 'Guru sidebar must hide Rapor PENILAIAN header');
     garuda_test_assert(! str_contains($guruSidebar, "'link': 'bukurapor'"), 'Guru sidebar must hide Arsip Rapor');
     garuda_test_assert(! str_contains($guruSidebar, "'link': 'pengumuman'"), 'Guru sidebar must hide general Pengumuman');

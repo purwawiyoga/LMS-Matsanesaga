@@ -33,25 +33,6 @@
 <script>
     const page = '<?= $this->uri->segment(1)?>';
     const pageact = '<?= $this->uri->segment(2); ?>';
-    <?php
-    $gcbtIntegrationCfg = [];
-    $gcbtCfgFile = APPPATH . 'config' . DIRECTORY_SEPARATOR . 'integration.php';
-    if (is_file($gcbtCfgFile)) {
-        $gcbtLoaded = require $gcbtCfgFile;
-        if (is_array($gcbtLoaded)) {
-            $gcbtIntegrationCfg = $gcbtLoaded;
-        }
-    }
-    $gcbtReadonlyEnabled = array_key_exists('readonly_synced_modules', $gcbtIntegrationCfg)
-        ? (bool) $gcbtIntegrationCfg['readonly_synced_modules']
-        : true;
-    ?>
-    const readonlySyncedEnabled = <?= $gcbtReadonlyEnabled ? 'true' : 'false' ?>;
-    const readonlyPages = [
-        'datatahun', 'datamapel', 'datasiswa', 'datakelas', 'dataguru',
-        'cbtjenis', 'cbtsesi', 'cbtruang', 'cbtsesisiswa', 'cbtnomorpeserta',
-        'cbtalokasi', 'settings'
-    ];
     const menus = [
         {
             'header': 'HOME', 'cbt': '1',
@@ -197,19 +178,13 @@
         }
     })
     $('#tree-menus').html(htmlMenu);
-
-    if (readonlySyncedEnabled && readonlyPages.includes(page)) {
-        $(function () {
-            const target = $('.content-wrapper .content').first();
-            if (target.length && !$('#readonly-sync-banner').length) {
-                target.prepend(
-                    '<div id="readonly-sync-banner" class="alert alert-info shadow-sm mx-2 mt-2 mb-3" role="status">' +
-                    '<i class="fas fa-lock mr-2"></i>' +
-                    '<strong>Mode Hanya Baca:</strong> Data ini disinkronkan otomatis dari App Workspace. ' +
-                    'Untuk mengubah data, lakukan di App lalu sinkronkan ulang.' +
-                    '</div>'
-                );
-            }
-        });
-    }
 </script>
+<?php
+$gcbtCurrentPage = strtolower((string) $this->uri->segment(1));
+$gcbtReadonlyPages = [
+    'datatahun', 'datamapel', 'datasiswa', 'datakelas', 'dataguru',
+    'cbtjenis', 'cbtsesi', 'cbtruang', 'cbtsesisiswa', 'cbtnomorpeserta',
+    'cbtalokasi', 'settings',
+];
+require APPPATH . 'views/_templates/readonly_synced_guard.php';
+?>
