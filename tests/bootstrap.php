@@ -240,6 +240,7 @@ if (! function_exists('garuda_test_create_sqlite_db')) {
             email TEXT NULL,
             nik TEXT NOT NULL DEFAULT '',
             warga_negara TEXT NOT NULL DEFAULT 'Indonesia',
+            foto TEXT NULL,
             uid TEXT NOT NULL UNIQUE
         );
 
@@ -261,7 +262,8 @@ if (! function_exists('garuda_test_create_sqlite_db')) {
             email TEXT NULL,
             kode_guru TEXT NULL,
             username TEXT NULL,
-            password TEXT NULL
+            password TEXT NULL,
+            foto TEXT NULL
         );
 
         CREATE TABLE master_mapel (

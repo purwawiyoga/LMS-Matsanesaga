@@ -55,12 +55,95 @@ class Integration_model extends CI_Model
     private ?mysqli $mysqli = null;
     private string $driver = 'mysql';
     private int $txDepth = 0;
+    private ?string $uploadBaseDir = null;
 
     public function __construct($connection = null)
     {
         if ($connection !== null) {
             $this->setConnection($connection);
         }
+    }
+
+    public function setUploadBaseDir(?string $dir): self
+    {
+        $this->uploadBaseDir = $dir !== null && trim($dir) !== '' ? rtrim($dir, '/\\') : null;
+
+        return $this;
+    }
+
+    private function resolveUploadBaseDir(): string
+    {
+        if ($this->uploadBaseDir !== null) {
+            return $this->uploadBaseDir;
+        }
+
+        return dirname(dirname(__DIR__));
+    }
+
+    /**
+     * Validate and persist a base64 raster image data URI under uploads/{subDir}/.
+     */
+    private function storeSyncedImage(string $dataUri, string $subDir, string $filePrefix, int $maxBytes): ?string
+    {
+        $trimmed = trim($dataUri);
+        if ($trimmed === '' || preg_match('/^data:image\/(?:jpeg|jpg|png|webp|gif);base64,(.+)$/is', $trimmed, $matches) !== 1) {
+            return null;
+        }
+
+        $bytes = base64_decode(preg_replace('/\s+/', '', $matches[1]) ?? '', true);
+        if ($bytes === false || $bytes === '' || strlen($bytes) > $maxBytes) {
+            return null;
+        }
+
+        $info = @getimagesizefromstring($bytes);
+        if (! is_array($info)) {
+            return null;
+        }
+
+        $extByType = [
+            IMAGETYPE_JPEG => 'jpg',
+            IMAGETYPE_PNG => 'png',
+            IMAGETYPE_WEBP => 'webp',
+            IMAGETYPE_GIF => 'gif',
+        ];
+        $imageType = (int) ($info[2] ?? 0);
+        if (! array_key_exists($imageType, $extByType)) {
+            return null;
+        }
+
+        $safeSubDir = trim((string) preg_replace('/[^a-z0-9_-]/i', '', $subDir));
+        $safePrefix = trim((string) preg_replace('/[^a-z0-9_-]/i', '', $filePrefix));
+        if ($safeSubDir === '' || $safePrefix === '') {
+            return null;
+        }
+
+        $ext = $extByType[$imageType];
+        $hash = substr(sha1($bytes), 0, 12);
+        $fileName = "{$safePrefix}_{$hash}.{$ext}";
+        $relativePath = "uploads/{$safeSubDir}/{$fileName}";
+
+        $targetDir = $this->resolveUploadBaseDir() . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . $safeSubDir;
+        if (! is_dir($targetDir) && ! @mkdir($targetDir, 0755, true) && ! is_dir($targetDir)) {
+            return null;
+        }
+
+        $fullPath = $targetDir . DIRECTORY_SEPARATOR . $fileName;
+        if (! is_file($fullPath)) {
+            if (@file_put_contents($fullPath, $bytes, LOCK_EX) === false) {
+                return null;
+            }
+
+            $oldFiles = @glob($targetDir . DIRECTORY_SEPARATOR . $safePrefix . '_*');
+            if (is_array($oldFiles)) {
+                foreach ($oldFiles as $oldFile) {
+                    if (is_file($oldFile) && basename($oldFile) !== $fileName) {
+                        @unlink($oldFile);
+                    }
+                }
+            }
+        }
+
+        return $relativePath;
     }
 
     public function setConnection($connection): self
@@ -751,6 +834,17 @@ class Integration_model extends CI_Model
             ]);
         }
 
+        if (isset($teacherData['photo_data']) && is_string($teacherData['photo_data']) && trim($teacherData['photo_data']) !== '') {
+            $storedFoto = $this->storeSyncedImage($teacherData['photo_data'], 'profiles', 'guru_' . $idGuru, 307200);
+            if ($storedFoto !== null) {
+                try {
+                    $this->execute('UPDATE master_guru SET foto = ? WHERE id_guru = ?', [$storedFoto, $idGuru]);
+                } catch (Throwable) {
+                    // Ignore when running against legacy minimal schemas lacking master_guru.foto
+                }
+            }
+        }
+
         return ['id_guru' => $idGuru, 'id_user' => $idUser];
     }
 
@@ -1044,6 +1138,17 @@ class Integration_model extends CI_Model
         $examParticipantNumber = trim((string) ($studentData['exam_participant_number'] ?? ''));
         $effectiveNomor = $examParticipantNumber !== '' ? substr($examParticipantNumber, 0, 20) : $customNomor;
         $this->ensureCbtNomorPeserta($idSiswa, $idTp, $idSmt, $grade, $effectiveNomor);
+
+        if (isset($studentData['photo_data']) && is_string($studentData['photo_data']) && trim($studentData['photo_data']) !== '') {
+            $storedFoto = $this->storeSyncedImage($studentData['photo_data'], 'foto_siswa', 'siswa_' . $idSiswa, 307200);
+            if ($storedFoto !== null) {
+                try {
+                    $this->execute('UPDATE master_siswa SET foto = ? WHERE id_siswa = ?', [$storedFoto, $idSiswa]);
+                } catch (Throwable) {
+                    // Ignore when running against legacy minimal schemas lacking master_siswa.foto
+                }
+            }
+        }
 
         if ($link !== null) {
             $this->execute(
@@ -1490,6 +1595,21 @@ class Integration_model extends CI_Model
                 continue;
             }
             $updates[$column] = substr($val, 0, $maxLen);
+        }
+
+        $imageMap = [
+            'logo_kiri_data' => ['column' => 'logo_kiri', 'prefix' => 'logo_kiri'],
+            'logo_kanan_data' => ['column' => 'logo_kanan', 'prefix' => 'logo_kanan'],
+            'tanda_tangan_data' => ['column' => 'tanda_tangan', 'prefix' => 'tanda_tangan'],
+        ];
+        foreach ($imageMap as $payloadKey => $targetMeta) {
+            if (! isset($profile[$payloadKey]) || ! is_string($profile[$payloadKey]) || trim($profile[$payloadKey]) === '') {
+                continue;
+            }
+            $storedPath = $this->storeSyncedImage($profile[$payloadKey], 'settings', $targetMeta['prefix'], 524288);
+            if ($storedPath !== null) {
+                $updates[$targetMeta['column']] = $storedPath;
+            }
         }
 
         if ($updates === []) {

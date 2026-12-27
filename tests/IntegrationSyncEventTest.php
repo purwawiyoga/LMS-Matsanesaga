@@ -844,5 +844,108 @@ require_once APPPATH . 'controllers' . DIRECTORY_SEPARATOR . 'Integration_api.ph
         'sync_event must sync official exam_participant_number, jam_ke, and cbt_sesi times'
     );
 
+    // 17. Media sync regression: logos, signature, teacher & student photos persisted safely; invalid payloads rejected
+    $mediaTmpDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'gcbt_media_test_' . bin2hex(random_bytes(4));
+    $tinyPng1 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    $tinyPng2 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    $maliciousFake = 'data:image/png;base64,' . base64_encode('<?php echo "evil"; ?>');
+
+    $mediaModel = (new Integration_model($pdo))->setUploadBaseDir($mediaTmpDir);
+    try {
+        $mediaSync1 = $mediaModel->syncMaster([
+            'academic_year' => '2027/2028',
+            'semester' => 'genap',
+            'school_profile' => [
+                'logo_kiri_data' => $tinyPng1,
+                'logo_kanan_data' => $tinyPng1,
+                'tanda_tangan_data' => $tinyPng1,
+            ],
+            'teachers' => [
+                [
+                    'workspace_user_id' => 9101,
+                    'nip_nik' => '198901012015011009',
+                    'name' => 'Guru Berfoto',
+                    'photo_data' => $tinyPng1,
+                ],
+            ],
+            'students' => [
+                [
+                    'participant_type' => 'student',
+                    'workspace_participant_id' => '9201',
+                    'participant_code' => '0098765432',
+                    'nis' => '9201',
+                    'name' => 'Siswa Berfoto',
+                    'group_label' => '7 AGAMA',
+                    'grade' => 7,
+                    'photo_data' => $tinyPng1,
+                ],
+            ],
+        ]);
+        garuda_test_assert(($mediaSync1['synced_school_profile'] ?? false) === true, 'Media sync must update school_profile');
+
+        $settingMedia1 = $mediaModel->fetchOne('SELECT logo_kiri, logo_kanan, tanda_tangan FROM setting ORDER BY id_setting ASC LIMIT 1');
+        $guruMedia1 = $mediaModel->fetchOne("SELECT foto FROM master_guru WHERE nip = '198901012015011009'");
+        $siswaMedia1 = $mediaModel->fetchOne("SELECT foto FROM master_siswa WHERE nisn = '0098765432'");
+
+        garuda_test_assert(
+            $settingMedia1 !== null
+            && str_starts_with((string) $settingMedia1['logo_kiri'], 'uploads/settings/logo_kiri_')
+            && str_starts_with((string) $settingMedia1['logo_kanan'], 'uploads/settings/logo_kanan_')
+            && str_starts_with((string) $settingMedia1['tanda_tangan'], 'uploads/settings/tanda_tangan_')
+            && is_file($mediaTmpDir . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, (string) $settingMedia1['logo_kiri']))
+            && $guruMedia1 !== null
+            && str_starts_with((string) $guruMedia1['foto'], 'uploads/profiles/guru_')
+            && is_file($mediaTmpDir . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, (string) $guruMedia1['foto']))
+            && $siswaMedia1 !== null
+            && str_starts_with((string) $siswaMedia1['foto'], 'uploads/foto_siswa/siswa_')
+            && is_file($mediaTmpDir . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, (string) $siswaMedia1['foto'])),
+            'Synced logos, signature, teacher photo, and student photo must be stored on disk and referenced in DB'
+        );
+
+        $oldLogoFile = $mediaTmpDir . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, (string) $settingMedia1['logo_kiri']);
+
+        // Re-sync with new image replaces old hashed file; malicious payload is rejected without overwriting
+        $mediaModel->syncMaster([
+            'academic_year' => '2027/2028',
+            'semester' => 'genap',
+            'school_profile' => [
+                'logo_kiri_data' => $tinyPng2,
+                'logo_kanan_data' => $maliciousFake,
+            ],
+            'teachers' => [
+                [
+                    'workspace_user_id' => 9101,
+                    'nip_nik' => '198901012015011009',
+                    'name' => 'Guru Berfoto',
+                    'photo_data' => $maliciousFake,
+                ],
+            ],
+            'students' => [],
+        ]);
+
+        $settingMedia2 = $mediaModel->fetchOne('SELECT logo_kiri, logo_kanan FROM setting ORDER BY id_setting ASC LIMIT 1');
+        $guruMedia2 = $mediaModel->fetchOne("SELECT foto FROM master_guru WHERE nip = '198901012015011009'");
+        garuda_test_assert(
+            $settingMedia2 !== null
+            && $settingMedia2['logo_kiri'] !== $settingMedia1['logo_kiri']
+            && ! is_file($oldLogoFile)
+            && $settingMedia2['logo_kanan'] === $settingMedia1['logo_kanan']
+            && $guruMedia2 !== null
+            && $guruMedia2['foto'] === $guruMedia1['foto'],
+            'Updated logo must replace stale file and malicious non-image payload must be rejected without overwriting existing media'
+        );
+    } finally {
+        if (is_dir($mediaTmpDir)) {
+            $it = new RecursiveIteratorIterator(
+                new RecursiveDirectoryIterator($mediaTmpDir, FilesystemIterator::SKIP_DOTS),
+                RecursiveIteratorIterator::CHILD_FIRST
+            );
+            foreach ($it as $file) {
+                $file->isDir() ? @rmdir($file->getPathname()) : @unlink($file->getPathname());
+            }
+            @rmdir($mediaTmpDir);
+        }
+    }
+
     echo "[PASS] IntegrationSyncEventTest\n";
 })();
