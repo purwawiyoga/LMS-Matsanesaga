@@ -191,10 +191,28 @@ class Sso extends CI_Controller
         array $event,
         array $payload
     ): bool {
+        if ((int) ($event['grading_closed'] ?? 0) === 1) {
+            return $this->abortError(403, 'Penilaian jadwal ujian ini telah ditutup. Akses ujian CBT tidak lagi tersedia.');
+        }
+
         $participantType = trim((string) ($payload['participant_type'] ?? ''));
         $workspaceParticipantId = trim((string) ($payload['workspace_participant_id'] ?? ''));
+        $participantCode = trim((string) ($payload['participant_code'] ?? ''));
 
         $studentLink = $model->findStudentLinkByParticipant($participantType, $workspaceParticipantId);
+        if ($studentLink === null && $participantType === 'student' && preg_match('/^GARUDA-(\d+)$/', $participantCode, $garudaMatch) === 1) {
+            $manualSiswaId = (int) $garudaMatch[1];
+            if ($manualSiswaId > 0) {
+                $candidateLink = $model->findStudentLinkBySiswaId($manualSiswaId);
+                if (
+                    $candidateLink !== null
+                    && (string) ($candidateLink['participant_type'] ?? '') === 'student'
+                    && (string) ($candidateLink['workspace_participant_id'] ?? '') === $workspaceParticipantId
+                ) {
+                    $studentLink = $candidateLink;
+                }
+            }
+        }
         if ($studentLink === null || (int) ($studentLink['is_active'] ?? 0) !== 1) {
             return $this->abortError(403, 'Tautan peserta CBT tidak ditemukan atau tidak aktif.');
         }
@@ -371,6 +389,19 @@ class Sso extends CI_Controller
                 );
                 if ($siswaByNisn !== null) {
                     $studentLink = $model->findStudentLinkBySiswaId((int) $siswaByNisn['id_siswa']);
+                }
+            }
+            if ($studentLink === null && preg_match('/^GARUDA-(\d+)$/', $participantCode, $garudaMatch) === 1) {
+                $manualSiswaId = (int) $garudaMatch[1];
+                if ($manualSiswaId > 0) {
+                    $candidateLink = $model->findStudentLinkBySiswaId($manualSiswaId);
+                    if (
+                        $candidateLink !== null
+                        && (string) ($candidateLink['participant_type'] ?? '') === 'student'
+                        && (string) ($candidateLink['workspace_participant_id'] ?? '') === $workspaceParticipantId
+                    ) {
+                        $studentLink = $candidateLink;
+                    }
                 }
             }
 

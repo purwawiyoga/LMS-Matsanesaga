@@ -650,5 +650,199 @@ require_once APPPATH . 'controllers' . DIRECTORY_SEPARATOR . 'Integration_api.ph
         'deactivate_event must set status=0 without deleting cbt_soal or attempt history'
     );
 
+    // 13. Stage-1 regression: per-student nisn_conflict in syncEvent does not abort valid students
+    $conflictEventResp = $callApi('POST', '/integration_api/sync_event', [
+        'event_source' => 'exam_schedule',
+        'workspace_event_id' => '9901',
+        'audience_type' => 'internal_student',
+        'exam_type' => 'PTS',
+        'academic_year' => '2026/2027',
+        'semester' => 'ganjil',
+        'event' => [
+            'title' => 'PTS Konflik NISN',
+            'subject_name' => 'IPA',
+            'exam_date' => '2026-12-20',
+            'starts_at' => '07:30:00',
+            'ends_at' => '09:00:00',
+            'duration_minutes' => 60,
+        ],
+        'teachers' => [],
+        'participants' => [
+            [
+                'participant_type' => 'student',
+                'workspace_participant_id' => '990101',
+                // Already linked to workspace_participant_id '101' in earlier syncEvent
+                'participant_code' => '0091234567',
+                'nis' => '99001',
+                'name' => 'Siswa Konflik',
+                'group_label' => '7 AGAMA',
+                'grade' => 7,
+            ],
+            [
+                'participant_type' => 'student',
+                'workspace_participant_id' => '990102',
+                'participant_code' => '0099887755',
+                'nis' => '99002',
+                'name' => 'Siswa Valid Baru',
+                'group_label' => '7 AGAMA',
+                'grade' => 7,
+            ],
+        ],
+    ]);
+    garuda_test_assert(
+        $conflictEventResp['status'] === 200
+        && (int) ($conflictEventResp['json']['synced_students'] ?? 0) === 1
+        && count($conflictEventResp['json']['conflicts'] ?? []) === 1
+        && ($conflictEventResp['json']['conflicts'][0]['code'] ?? '') === 'nisn_conflict',
+        'sync_event must skip nisn_conflict per student, keep valid students, and report conflicts[]'
+    );
+
+    // 14. Stage-1 regression: retry_outbox uses configured http_timeout_seconds and marks 422 permanent_failed
+    $permAttemptId = $model->generateUuidV4();
+    $model->enqueueOutbox($permAttemptId, 1, ['attempt_id' => $permAttemptId, 'scores' => ['total' => 80]]);
+    $retryConfig = array_merge($config, ['http_timeout_seconds' => 11]);
+    $capturedTimeouts = [];
+    $retryApi = new Integration_api([
+        'db' => $pdo,
+        'config' => $retryConfig,
+        'test_mode' => true,
+        'http_transport' => static function ($method, $url, $headers, $rawBody, $timeout) use (&$capturedTimeouts): array {
+            $capturedTimeouts[] = $timeout;
+
+            return [
+                'status' => 422,
+                'body' => json_encode(['status' => 'rejected', 'code' => 'participant_not_in_event', 'message' => 'Peserta tidak terdaftar']),
+            ];
+        },
+    ]);
+    $retryBody = (string) json_encode(['attempt_id' => $permAttemptId, 'force' => true]);
+    $retryApi->setRequestContext([
+        'REQUEST_METHOD' => 'POST',
+        'REQUEST_URI' => '/integration_api/retry_outbox',
+        'REMOTE_ADDR' => '127.0.0.1',
+    ], $retryBody, $signer->signHeaders('POST', '/integration_api/retry_outbox', $retryBody, $key));
+    $retry422Resp = $retryApi->retry_outbox();
+    garuda_test_assert(
+        is_array($retry422Resp)
+        && $retry422Resp['status'] === 200
+        && (int) ($retry422Resp['json']['permanent_failed'] ?? 0) === 1
+        && ($capturedTimeouts[0] ?? 0) === 11,
+        'retry_outbox must honor configured http_timeout_seconds (11s) and flag HTTP 422 as permanent_failed'
+    );
+
+    // Subsequent retry_outbox must skip permanent_failed row
+    $retryBody2 = (string) json_encode(['attempt_id' => $permAttemptId, 'force' => true]);
+    $retryApi->setRequestContext([
+        'REQUEST_METHOD' => 'POST',
+        'REQUEST_URI' => '/integration_api/retry_outbox',
+        'REMOTE_ADDR' => '127.0.0.1',
+    ], $retryBody2, $signer->signHeaders('POST', '/integration_api/retry_outbox', $retryBody2, $key));
+    $retrySkipResp = $retryApi->retry_outbox();
+    garuda_test_assert(
+        is_array($retrySkipResp) && (int) ($retrySkipResp['json']['processed'] ?? -1) === 0,
+        'permanent_failed outbox row must not be retried automatically'
+    );
+
+    $healthAfterPerm = $callApi('GET', '/integration_api/health');
+    garuda_test_assert(
+        (int) ($healthAfterPerm['json']['outbox_permanent_failed'] ?? 0) >= 1,
+        'health endpoint must report outbox_permanent_failed count'
+    );
+
+    // 15. Stage-2 regression: auto_activate_term creates/activates new term & syncs school_profile to setting
+    $autoTermResp = $callApi('POST', '/integration_api/sync_master', [
+        'academic_year' => '2027/2028',
+        'semester' => 'genap',
+        'auto_activate_term' => true,
+        'school_profile' => [
+            'sekolah' => 'MTsN 1 Trenggalek',
+            'kepsek' => 'Kepala Madrasah Test',
+            'nip' => '197001012000031001',
+            'alamat' => 'Jl. Raya Trenggalek',
+            'telp' => '0355791234',
+            'email' => 'info@mtsn1trenggalek.sch.id',
+        ],
+        'classes' => [],
+        'subjects' => [],
+        'teachers' => [],
+        'students' => [],
+    ]);
+    garuda_test_assert(
+        $autoTermResp['status'] === 200
+        && ($autoTermResp['json']['active_term']['tahun'] ?? '') === '2027/2028'
+        && strtolower((string) ($autoTermResp['json']['active_term']['smt'] ?? '')) === 'genap'
+        && ($autoTermResp['json']['synced_school_profile'] ?? false) === true,
+        'sync_master with auto_activate_term must create/activate term and sync school_profile'
+    );
+    $settingRow = $model->fetchOne('SELECT sekolah, kepsek, nip, email FROM setting ORDER BY id_setting ASC LIMIT 1');
+    garuda_test_assert(
+        $settingRow !== null
+        && $settingRow['sekolah'] === 'MTsN 1 Trenggalek'
+        && $settingRow['kepsek'] === 'Kepala Madrasah Test'
+        && $settingRow['nip'] === '197001012000031001',
+        'setting table must be updated with school_profile values'
+    );
+
+    // 16. Stage-2 regression: official exam_participant_number, jam_ke, and session times synced via sync_event
+    $stage2EventResp = $callApi('POST', '/integration_api/sync_event', [
+        'event_source' => 'exam_schedule',
+        'workspace_event_id' => '9950',
+        'audience_type' => 'internal_student',
+        'exam_type' => 'ASAS',
+        'academic_year' => '2027/2028',
+        'semester' => 'genap',
+        'event' => [
+            'title' => 'ASAS Sesi 2',
+            'subject_name' => 'Bahasa Arab',
+            'exam_date' => '2027-12-10',
+            'starts_at' => '09:30:00',
+            'ends_at' => '11:00:00',
+            'duration_minutes' => 90,
+            'jam_ke' => 2,
+        ],
+        'teachers' => [],
+        'participants' => [
+            [
+                'participant_type' => 'student',
+                'workspace_participant_id' => '101',
+                'participant_code' => '0091234567',
+                'nis' => '24001',
+                'exam_participant_number' => '070101',
+                'name' => 'Adiba Leading Zero',
+                'group_label' => '7 AGAMA',
+                'grade' => 7,
+            ],
+        ],
+        'room_assignments' => [
+            [
+                'room_name' => 'Ruang 2',
+                'room_code' => 'R2',
+                'session_code' => 'S2',
+                'session_name' => 'Sesi 2',
+                'session_start' => '09:30:00',
+                'session_end' => '11:00:00',
+                'proctors' => [],
+                'student_workspace_ids' => ['101'],
+            ],
+        ],
+    ]);
+    garuda_test_assert($stage2EventResp['status'] === 200, 'Stage-2 sync_event must succeed');
+    $stage2Jadwal = $model->fetchOne('SELECT jam_ke FROM cbt_jadwal WHERE id_jadwal = ?', [(int) $stage2EventResp['json']['id_jadwal']]);
+    $stage2Sesi = $model->fetchOne("SELECT nama_sesi, waktu_mulai, waktu_akhir FROM cbt_sesi WHERE kode_sesi = 'S2'");
+    $siswa101 = $model->findStudentLinkByParticipant('student', '101');
+    $stage2Term = $stage2EventResp['json']['active_term'];
+    $stage2Nomor = $model->fetchOne(
+        'SELECT nomor_peserta FROM cbt_nomor_peserta WHERE id_siswa = ? AND id_tp = ? AND id_smt = ?',
+        [(int) $siswa101['id_siswa'], (int) $stage2Term['id_tp'], (int) $stage2Term['id_smt']]
+    );
+    garuda_test_assert(
+        (int) ($stage2Jadwal['jam_ke'] ?? 0) === 2
+        && $stage2Sesi !== null
+        && $stage2Sesi['waktu_mulai'] === '09:30:00'
+        && $stage2Sesi['waktu_akhir'] === '11:00:00'
+        && ($stage2Nomor['nomor_peserta'] ?? '') === '070101',
+        'sync_event must sync official exam_participant_number, jam_ke, and cbt_sesi times'
+    );
+
     echo "[PASS] IntegrationSyncEventTest\n";
 })();

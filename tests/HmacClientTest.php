@@ -171,5 +171,44 @@
     $ipCheck = $ipClient->verifyIncomingRequest($server, $incomingBody, $freshHeaders);
     $assert($ipCheck['ok'] === false && $ipCheck['status'] === 403 && ($ipCheck['code'] ?? '') === 'ip_not_allowed', 'Disallowed IP must return 403');
 
+    // Trusted proxy IP resolution: honors X-Forwarded-For / CF-Connecting-IP ONLY from trusted_proxies (with CIDR)
+    $proxyClient = new Integration_client(array(
+        'config' => array(
+            'integration_key' => 'garudacbt-cli',
+            'hmac_secret' => $secret,
+            'hmac_secrets' => array('garudacbt-cli' => $secret),
+            'allowed_ips' => array('203.0.113.0/24'),
+            'trusted_proxies' => array('10.10.0.0/16'),
+        ),
+        'db' => $pdo,
+    ));
+
+    $xffHeaders = $client->signHeaders('POST', '/integration_api/sync_event', $incomingBody, 'garudacbt-cli', (string) time(), bin2hex(random_bytes(16)));
+    $xffHeaders['X-Forwarded-For'] = '203.0.113.42, 10.10.1.5';
+    $xffServer = array(
+        'REQUEST_METHOD' => 'POST',
+        'REQUEST_URI' => '/integration_api/sync_event',
+        'REMOTE_ADDR' => '10.10.2.9',
+    );
+    $xffOk = $proxyClient->verifyIncomingRequest($xffServer, $incomingBody, $xffHeaders);
+    $assert($xffOk['ok'] === true && $xffOk['status'] === 200, 'Trusted proxy X-Forwarded-For client matching CIDR allowlist must pass');
+
+    $cfHeaders = $client->signHeaders('POST', '/integration_api/sync_event', $incomingBody, 'garudacbt-cli', (string) time(), bin2hex(random_bytes(16)));
+    $cfHeaders['CF-Connecting-IP'] = '203.0.113.88';
+    $cfOk = $proxyClient->verifyIncomingRequest($xffServer, $incomingBody, $cfHeaders);
+    $assert($cfOk['ok'] === true && $cfOk['status'] === 200, 'Trusted proxy CF-Connecting-IP matching CIDR allowlist must pass');
+
+    // Spoofed headers from untrusted REMOTE_ADDR must be ignored -> 403
+    $spoofHeaders = $client->signHeaders('POST', '/integration_api/sync_event', $incomingBody, 'garudacbt-cli', (string) time(), bin2hex(random_bytes(16)));
+    $spoofHeaders['X-Forwarded-For'] = '203.0.113.42';
+    $spoofHeaders['CF-Connecting-IP'] = '203.0.113.42';
+    $spoofServer = array(
+        'REQUEST_METHOD' => 'POST',
+        'REQUEST_URI' => '/integration_api/sync_event',
+        'REMOTE_ADDR' => '198.51.100.7',
+    );
+    $spoofCheck = $proxyClient->verifyIncomingRequest($spoofServer, $incomingBody, $spoofHeaders);
+    $assert($spoofCheck['ok'] === false && $spoofCheck['status'] === 403 && ($spoofCheck['code'] ?? '') === 'ip_not_allowed', 'Untrusted proxy spoofed forwarding headers must be ignored and return 403');
+
     echo "[PASS] HmacClientTest\n";
 })();

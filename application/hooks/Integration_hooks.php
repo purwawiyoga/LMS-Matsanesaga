@@ -54,12 +54,29 @@ class Integration_hooks
         $openedMysqli = null;
         $connection = $this->testConnection;
 
-        if ($connection === null) {
+        if ($connection === null && empty($this->testContext['simulate_db_failure'])) {
             $openedMysqli = $this->openLightweightMysqli();
             $connection = $openedMysqli;
         }
 
         if ($connection === null) {
+            if ($isAuthAction) {
+                if ($method === 'cek_login') {
+                    return $this->abortServiceUnavailable(
+                        json_encode([
+                            'status' => false,
+                            'failed' => 'Layanan autentikasi sedang tidak tersedia. Silakan coba lagi nanti.',
+                        ], JSON_UNESCAPED_SLASHES),
+                        true
+                    );
+                }
+
+                return $this->abortServiceUnavailable(
+                    'Layanan autentikasi sedang tidak tersedia. Silakan coba lagi nanti.',
+                    false
+                );
+            }
+
             return true;
         }
 
@@ -90,11 +107,16 @@ class Integration_hooks
             return true;
         }
 
+        [$class, $method, $segments] = $this->resolvePostControllerRoute($CI);
+
+        if ($this->isReadonlySyncedModulesEnabled($CI) && ! $this->enforceSyncedReadOnlyGuard($class, $method)) {
+            return false;
+        }
+
         if ($CI->ion_auth->is_admin()) {
             return true;
         }
 
-        [$class, $method, $segments] = $this->resolvePostControllerRoute($CI);
         $model = $this->resolveCiIntegrationModel($CI);
         if ($model === null) {
             return true;
@@ -103,6 +125,16 @@ class Integration_hooks
         $userId = (int) $CI->session->userdata('user_id');
 
         if ($CI->ion_auth->in_group('guru')) {
+            if (in_array($class, ['rapor', 'bukurapor', 'walistruktur', 'pengumuman'], true)) {
+                $isAjax = $this->isJsonExpectingRequest();
+                $message = 'Menu ini dinonaktifkan karena dikelola melalui RDM / App Workspace.';
+
+                return $this->abortForbidden(
+                    $isAjax ? (string) json_encode(['status' => false, 'message' => $message], JSON_UNESCAPED_SLASHES) : $message,
+                    $isAjax
+                );
+            }
+
             return $this->enforceTeacherScope($model, $userId, $class, $method, $segments);
         }
 
@@ -796,10 +828,32 @@ class Integration_hooks
                     if (! empty($response['ok'])) {
                         $model->markOutboxSent((int) $row['id']);
                     } else {
+                        $httpStatus = (int) ($response['status'] ?? 0);
+                        $errorParts = [];
+                        $rawError = trim((string) ($response['error'] ?? ''));
+                        if ($rawError !== '') {
+                            $errorParts[] = $rawError;
+                        }
+                        if (is_array($response['json'] ?? null)) {
+                            $jsonCode = trim((string) ($response['json']['code'] ?? ''));
+                            $jsonMessage = trim((string) ($response['json']['message'] ?? ''));
+                            if ($jsonCode !== '') {
+                                $errorParts[] = $jsonCode;
+                            }
+                            if ($jsonMessage !== '') {
+                                $errorParts[] = $jsonMessage;
+                            }
+                        }
+                        $errorDetail = $errorParts !== []
+                            ? implode(': ', array_values(array_unique($errorParts)))
+                            : ('HTTP ' . $httpStatus);
+                        $permanent = ($httpStatus === 422);
+
                         $model->markOutboxFailed(
                             (int) $row['id'],
-                            (string) ($response['error'] ?? ('HTTP ' . ($response['status'] ?? 0))),
-                            (int) ($row['attempts'] ?? 0)
+                            $errorDetail,
+                            (int) ($row['attempts'] ?? 0),
+                            $permanent
                         );
                     }
                 }
@@ -980,6 +1034,101 @@ class Integration_hooks
         return $conn;
     }
 
+    private function isReadonlySyncedModulesEnabled(object $CI): bool
+    {
+        if (isset($this->testContext['readonly_synced_modules'])) {
+            return (bool) $this->testContext['readonly_synced_modules'];
+        }
+
+        if (isset($CI->config) && is_object($CI->config) && method_exists($CI->config, 'item')) {
+            $cfg = $CI->config->item('integration');
+            if (is_array($cfg) && array_key_exists('readonly_synced_modules', $cfg)) {
+                return (bool) $cfg['readonly_synced_modules'];
+            }
+        }
+
+        $configFile = (defined('APPPATH') ? APPPATH : dirname(__DIR__) . DIRECTORY_SEPARATOR) . 'config' . DIRECTORY_SEPARATOR . 'integration.php';
+        if (is_file($configFile)) {
+            $loaded = require $configFile;
+            if (is_array($loaded) && array_key_exists('readonly_synced_modules', $loaded)) {
+                return (bool) $loaded['readonly_synced_modules'];
+            }
+        }
+
+        return true;
+    }
+
+    private function enforceSyncedReadOnlyGuard(string $class, string $method): bool
+    {
+        $readonlyControllers = [
+            'datatahun',
+            'datamapel',
+            'datasiswa',
+            'datakelas',
+            'dataguru',
+            'cbtjenis',
+            'cbtsesi',
+            'cbtruang',
+            'cbtsesisiswa',
+            'cbtnomorpeserta',
+            'cbtalokasi',
+            'settings',
+            'guruview',
+            'walisiswa',
+            'kelasjadwal',
+        ];
+
+        if (! in_array($class, $readonlyControllers, true)) {
+            return true;
+        }
+
+        $m = strtolower(trim($method));
+        $exactMutationMethods = [
+            'create', 'add', 'edit', 'update', 'save', 'simpan', 'delete', 'hapus',
+            'import', 'do_import', 'upload', 'aktifkan', 'nonaktifkan', 'ganti',
+            'copy', 'reset', 'set', 'ubah', 'buat', 'proses', 'store', 'destroy',
+            'toggle', 'remove', 'clear', 'truncate', 'restore', 'move', 'assign',
+        ];
+        $mutationPrefixes = [
+            'hapus', 'simpan', 'save', 'update', 'delete', 'add', 'edit',
+            'create', 'import', 'upload', 'aktifkan', 'ganti', 'reset',
+            'ubah', 'set', 'copy', 'nonaktifkan', 'remove', 'do_import',
+        ];
+
+        $isMutation = in_array($m, $exactMutationMethods, true);
+        if (! $isMutation) {
+            foreach ($mutationPrefixes as $prefix) {
+                if (str_starts_with($m, $prefix)) {
+                    $isMutation = true;
+                    break;
+                }
+            }
+        }
+
+        if (! $isMutation) {
+            return true;
+        }
+
+        $isAjax = $this->isJsonExpectingRequest();
+        $message = 'Data ini dikelola dari App Workspace (Hanya Baca). Ubah data di App lalu lakukan sinkronisasi.';
+
+        return $this->abortForbidden(
+            $isAjax ? (string) json_encode(['status' => false, 'message' => $message], JSON_UNESCAPED_SLASHES) : $message,
+            $isAjax
+        );
+    }
+
+    private function isJsonExpectingRequest(): bool
+    {
+        $xRequestedWith = strtolower((string) ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? ''));
+        $accept = strtolower((string) ($_SERVER['HTTP_ACCEPT'] ?? ''));
+        $requestMethod = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+
+        return $xRequestedWith === 'xmlhttprequest'
+            || str_contains($accept, 'application/json')
+            || $requestMethod === 'POST';
+    }
+
     private function abortForbidden(string $body, bool $json): bool
     {
         $this->lastResponse = [
@@ -993,6 +1142,27 @@ class Integration_hooks
 
         if (! headers_sent()) {
             http_response_code(403);
+            header('Cache-Control: private, no-store, max-age=0');
+            header($json ? 'Content-Type: application/json; charset=utf-8' : 'Content-Type: text/plain; charset=utf-8');
+        }
+
+        echo $body;
+        exit;
+    }
+
+    private function abortServiceUnavailable(string $body, bool $json): bool
+    {
+        $this->lastResponse = [
+            'status' => 503,
+            'body' => $body,
+        ];
+
+        if ($this->testMode) {
+            return false;
+        }
+
+        if (! headers_sent()) {
+            http_response_code(503);
             header('Cache-Control: private, no-store, max-age=0');
             header($json ? 'Content-Type: application/json; charset=utf-8' : 'Content-Type: text/plain; charset=utf-8');
         }

@@ -870,5 +870,210 @@ require_once APPPATH . 'controllers' . DIRECTORY_SEPARATOR . 'Sso.php';
         'Integration_model.php must load system/core/Model.php when BASEPATH is defined so Ion_auth_model::__get works'
     );
 
+    // 6. Stage-1 regression: grading_closed=1 blocks Sso::launchStudent() with 403 while teacher still succeeds
+    $model->execute("UPDATE integration_exam_events SET grading_closed = 1 WHERE event_source = 'exam_schedule' AND workspace_event_id = '42'");
+    $_GET = ['ticket' => str_repeat('c', 64)];
+    $closedStudentSession = new GarudaTestSession();
+    $ionClosedStudent = $makeIonAuthModelStub();
+    $ionClosedStudent->session = $closedStudentSession;
+    $ssoClosedStudent = new Sso([
+        'test_mode' => true,
+        'integration_model' => $model,
+        'integration_client' => $client,
+        'session' => $closedStudentSession,
+        'ion_auth_model' => $ionClosedStudent,
+        'config' => $config,
+        'now' => $insideWindowTs,
+    ]);
+    garuda_test_assert(
+        $ssoClosedStudent->launch() === false && ($ssoClosedStudent->getLastResult()['status'] ?? 0) === 403,
+        'Sso::launchStudent must block access with 403 when grading_closed=1'
+    );
+
+    $_GET = ['ticket' => str_repeat('d', 64)];
+    $closedTeacherSession = new GarudaTestSession();
+    $ionClosedTeacher = $makeIonAuthModelStub();
+    $ionClosedTeacher->session = $closedTeacherSession;
+    $ssoClosedTeacher = new Sso([
+        'test_mode' => true,
+        'integration_model' => $model,
+        'integration_client' => $teacherClient,
+        'session' => $closedTeacherSession,
+        'ion_auth_model' => $ionClosedTeacher,
+        'config' => $config,
+        'now' => $outsideWindowTs,
+    ]);
+    garuda_test_assert(
+        $ssoClosedTeacher->launch() === true && ($ssoClosedTeacher->getLastResult()['redirect'] ?? '') === 'cbtbanksoal',
+        'Sso::launchTeacher must still be allowed when grading_closed=1'
+    );
+
+    // 7. Stage-1 regression: Sso::launchPortal() supports GARUDA-{id} manual link and rejects mismatched workspace_participant_id
+    $manualLegacyId = $model->insertRow('master_siswa', [
+        'nisn' => '5566778899',
+        'nis' => 'MAN-77',
+        'nama' => 'Siswa Manual SSO',
+        'username' => 'manual_sso_77',
+        'password' => password_hash('unused', PASSWORD_BCRYPT),
+        'kelas_awal' => 7,
+        'nik' => '',
+        'warga_negara' => 'Indonesia',
+        'uid' => $model->generateUuidV4(),
+    ]);
+    $manualKelasId = $model->resolveOrCreateKelas(1, 1, '7B', 7);
+    $model->upsertStudent([
+        'participant_type' => 'student',
+        'workspace_participant_id' => '777',
+        'participant_code' => 'GARUDA-' . $manualLegacyId,
+        'name' => 'Siswa Manual SSO',
+        'group_label' => '7B',
+        'grade' => 7,
+    ], 1, 1, $manualKelasId);
+
+    $_GET = ['ticket' => str_repeat('e', 64)];
+    $manualSession = new GarudaTestSession();
+    $ionManual = $makeIonAuthModelStub();
+    $ionManual->session = $manualSession;
+    $manualClient = new Integration_client([
+        'config' => $config,
+        'http_transport' => static fn (): array => [
+            'status' => 200,
+            'body' => json_encode([
+                'status' => 'ok',
+                'role' => 'student',
+                'event_source' => 'portal_lms',
+                'launch_mode' => 'lms',
+                'workspace_event_id' => 'portal_lms',
+                'participant_type' => 'student',
+                'workspace_participant_id' => '777',
+                'participant_code' => 'GARUDA-' . $manualLegacyId,
+            ]),
+        ],
+    ]);
+    $ssoManual = new Sso([
+        'test_mode' => true,
+        'integration_model' => $model,
+        'integration_client' => $manualClient,
+        'session' => $manualSession,
+        'ion_auth_model' => $ionManual,
+        'config' => $config,
+    ]);
+    garuda_test_assert(
+        $ssoManual->launch() === true && ($ssoManual->getLastResult()['redirect'] ?? '') === 'dashboard',
+        'Sso::launchPortal must resolve GARUDA-{id} manually linked student'
+    );
+
+    $_GET = ['ticket' => str_repeat('f', 64)];
+    $mismatchSession = new GarudaTestSession();
+    $ionMismatch = $makeIonAuthModelStub();
+    $ionMismatch->session = $mismatchSession;
+    $mismatchClient = new Integration_client([
+        'config' => $config,
+        'http_transport' => static fn (): array => [
+            'status' => 200,
+            'body' => json_encode([
+                'status' => 'ok',
+                'role' => 'student',
+                'event_source' => 'portal_lms',
+                'launch_mode' => 'lms',
+                'workspace_event_id' => 'portal_lms',
+                'participant_type' => 'student',
+                'workspace_participant_id' => '888',
+                'participant_code' => 'GARUDA-' . $manualLegacyId,
+            ]),
+        ],
+    ]);
+    $ssoMismatch = new Sso([
+        'test_mode' => true,
+        'integration_model' => $model,
+        'integration_client' => $mismatchClient,
+        'session' => $mismatchSession,
+        'ion_auth_model' => $ionMismatch,
+        'config' => $config,
+    ]);
+    garuda_test_assert(
+        $ssoMismatch->launch() === false && ($ssoMismatch->getLastResult()['status'] ?? 0) === 403,
+        'Sso::launchPortal must reject GARUDA-{id} fallback when workspace_participant_id mismatches'
+    );
+
+    // 8. Stage-3 regression: read-only guard on synced modules (blocks writes, allows reads/prints, honors kill switch)
+    $adminSaveCi = garuda_test_make_ci_stub($pdo, [
+        'class' => 'datasiswa',
+        'method' => 'simpan',
+        'is_admin' => true,
+    ]);
+    $roHook = (new Integration_hooks())->setTestMode(true)->setTestContext($pdo, [
+        'class' => 'datasiswa',
+        'method' => 'simpan',
+        'ci' => $adminSaveCi,
+        'readonly_synced_modules' => true,
+    ]);
+    garuda_test_assert(
+        $roHook->post_controller_constructor() === false && ($roHook->getLastResponse()['status'] ?? 0) === 403,
+        'Read-only guard must block admin mutation on datasiswa/simpan'
+    );
+
+    // Same controller read/list method must remain allowed
+    $adminViewCi = garuda_test_make_ci_stub($pdo, [
+        'class' => 'cbtnomorpeserta',
+        'method' => 'index',
+        'is_admin' => true,
+    ]);
+    $roAllowHook = (new Integration_hooks())->setTestMode(true)->setTestContext($pdo, [
+        'class' => 'cbtnomorpeserta',
+        'method' => 'index',
+        'ci' => $adminViewCi,
+        'readonly_synced_modules' => true,
+    ]);
+    garuda_test_assert($roAllowHook->post_controller_constructor() === true, 'Read-only guard must allow read/index on cbtnomorpeserta');
+
+    // Emergency kill-switch disables read-only guard
+    $roOffHook = (new Integration_hooks())->setTestMode(true)->setTestContext($pdo, [
+        'class' => 'settings',
+        'method' => 'save',
+        'ci' => garuda_test_make_ci_stub($pdo, ['class' => 'settings', 'method' => 'save', 'is_admin' => true]),
+        'readonly_synced_modules' => false,
+    ]);
+    garuda_test_assert($roOffHook->post_controller_constructor() === true, 'Kill switch readonly_synced_modules=false must allow admin edits');
+
+    // Hidden teacher menus (rapor, bukurapor, walistruktur, pengumuman) must return 403
+    foreach (['rapor', 'bukurapor', 'walistruktur', 'pengumuman'] as $hiddenCtrl) {
+        $guruHiddenCi = garuda_test_make_ci_stub($pdo, [
+            'class' => $hiddenCtrl,
+            'method' => 'index',
+            'is_admin' => false,
+            'groups' => ['guru'],
+            'session' => ['user_id' => 99],
+        ]);
+        $guruHiddenHook = (new Integration_hooks())->setTestMode(true)->setTestContext($pdo, [
+            'class' => $hiddenCtrl,
+            'method' => 'index',
+            'ci' => $guruHiddenCi,
+            'readonly_synced_modules' => true,
+        ]);
+        garuda_test_assert(
+            $guruHiddenHook->post_controller_constructor() === false && ($guruHiddenHook->getLastResponse()['status'] ?? 0) === 403,
+            "Hidden teacher module {$hiddenCtrl} must be blocked with 403"
+        );
+    }
+
+    // 9. Stage-3 regression: verify sidebar & student dashboard views reflect agreed menu layout
+    $adminSidebar = (string) file_get_contents(dirname(__DIR__) . '/application/views/_templates/dashboard/sidebar.php');
+    garuda_test_assert(str_contains($adminSidebar, 'DATA SINKRON APP (HANYA BACA)'), 'Admin sidebar must group synced menus under DATA SINKRON APP (HANYA BACA)');
+    garuda_test_assert(str_contains($adminSidebar, 'readonly-sync-banner'), 'Admin sidebar must render read-only notice banner');
+
+    $guruSidebar = (string) file_get_contents(dirname(__DIR__) . '/application/views/members/guru/templates/sidebar.php');
+    garuda_test_assert(! str_contains($guruSidebar, "'header': 'PENILAIAN'"), 'Guru sidebar must hide Rapor PENILAIAN header');
+    garuda_test_assert(! str_contains($guruSidebar, "'link': 'bukurapor'"), 'Guru sidebar must hide Arsip Rapor');
+    garuda_test_assert(! str_contains($guruSidebar, "'link': 'pengumuman'"), 'Guru sidebar must hide general Pengumuman');
+    garuda_test_assert(! str_contains($guruSidebar, "'walistruktur'"), 'Guru sidebar must hide Wali Kelas Struktur');
+    garuda_test_assert(str_contains($guruSidebar, 'Kehadiran E-Learning'), 'Guru sidebar must clarify E-Learning attendance label');
+    garuda_test_assert(str_contains($guruSidebar, 'Catatan Guru'), 'Guru sidebar must retain Catatan Guru');
+
+    $siswaDash = (string) file_get_contents(dirname(__DIR__) . '/application/views/members/siswa/dashboard.php');
+    garuda_test_assert(! str_contains($siswaDash, 'Info &amp; Pengumuman'), 'Student dashboard must hide duplicate Info & Pengumuman card');
+    garuda_test_assert(str_contains($siswaDash, 'Kehadiran E-Learning'), 'Student dashboard must label Absensi tile as Kehadiran E-Learning');
+    garuda_test_assert(str_contains($siswaDash, 'Catatan Guru'), 'Student dashboard must label Catatan tile as Catatan Guru');
+
     echo "[PASS] SsoAndGuardsTest\n";
 })();

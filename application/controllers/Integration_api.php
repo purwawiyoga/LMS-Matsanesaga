@@ -395,6 +395,7 @@ class Integration_api extends CI_Controller
                 'active_term' => $activeTerm,
                 'outbox_pending' => $outboxStats['pending'],
                 'outbox_failed' => $outboxStats['failed'],
+                'outbox_permanent_failed' => $outboxStats['permanent_failed'],
                 'outbox_sent' => $outboxStats['sent'],
                 'server_time_utc' => gmdate('c'),
             ), 200);
@@ -449,6 +450,7 @@ class Integration_api extends CI_Controller
             $dueRows = $this->integrationModel->getDueOutbox($limit, $attemptId, $force);
             $sent = 0;
             $failed = 0;
+            $permanentFailed = 0;
 
             foreach ($dueRows as $row) {
                 $payload = json_decode((string) ($row['payload_json'] ?? ''), true);
@@ -456,30 +458,50 @@ class Integration_api extends CI_Controller
                     $this->integrationModel->markOutboxFailed(
                         (int) $row['id'],
                         'Invalid outbox payload_json.',
-                        (int) ($row['attempts'] ?? 0)
+                        (int) ($row['attempts'] ?? 0),
+                        true
                     );
                     $failed++;
+                    $permanentFailed++;
                     continue;
                 }
 
-                $resp = $this->integrationClient->sendResult($payload, 3);
+                $resp = $this->integrationClient->sendResult($payload, null);
                 if (! empty($resp['ok'])) {
                     $this->integrationModel->markOutboxSent((int) $row['id']);
                     $sent++;
                 } else {
-                    $errorDetail = trim((string) ($resp['error'] ?? ''));
-                    if ($errorDetail === '' && is_array($resp['json']) && isset($resp['json']['message'])) {
-                        $errorDetail = (string) $resp['json']['message'];
+                    $httpStatus = (int) ($resp['status'] ?? 0);
+                    $errorParts = array();
+                    $rawError = trim((string) ($resp['error'] ?? ''));
+                    if ($rawError !== '') {
+                        $errorParts[] = $rawError;
                     }
-                    if ($errorDetail === '') {
-                        $errorDetail = 'HTTP ' . (int) ($resp['status'] ?? 0);
+                    if (is_array($resp['json'] ?? null)) {
+                        $jsonCode = trim((string) ($resp['json']['code'] ?? ''));
+                        $jsonMessage = trim((string) ($resp['json']['message'] ?? ''));
+                        if ($jsonCode !== '') {
+                            $errorParts[] = $jsonCode;
+                        }
+                        if ($jsonMessage !== '') {
+                            $errorParts[] = $jsonMessage;
+                        }
                     }
+                    $errorDetail = $errorParts !== array()
+                        ? implode(': ', array_values(array_unique($errorParts)))
+                        : ('HTTP ' . $httpStatus);
+                    $permanent = ($httpStatus === 422);
+
                     $this->integrationModel->markOutboxFailed(
                         (int) $row['id'],
                         $errorDetail,
-                        (int) ($row['attempts'] ?? 0)
+                        (int) ($row['attempts'] ?? 0),
+                        $permanent
                     );
                     $failed++;
+                    if ($permanent) {
+                        $permanentFailed++;
+                    }
                 }
             }
 
@@ -488,6 +510,7 @@ class Integration_api extends CI_Controller
                 'processed' => count($dueRows),
                 'sent' => $sent,
                 'failed' => $failed,
+                'permanent_failed' => $permanentFailed,
             ), 200);
         } catch (Throwable $e) {
             return $this->jsonResponse(array(

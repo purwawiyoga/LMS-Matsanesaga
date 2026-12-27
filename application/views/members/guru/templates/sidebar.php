@@ -34,31 +34,44 @@
     const page = '<?= $this->uri->segment(1)?>';
     const jabatan = '<?=$guru->id_jabatan?>';
     const pageact = '<?= $this->uri->segment(2); ?>';
+    <?php
+    $gcbtIntegrationCfg = [];
+    $gcbtCfgFile = APPPATH . 'config' . DIRECTORY_SEPARATOR . 'integration.php';
+    if (is_file($gcbtCfgFile)) {
+        $gcbtLoaded = require $gcbtCfgFile;
+        if (is_array($gcbtLoaded)) {
+            $gcbtIntegrationCfg = $gcbtLoaded;
+        }
+    }
+    $gcbtReadonlyEnabled = array_key_exists('readonly_synced_modules', $gcbtIntegrationCfg)
+        ? (bool) $gcbtIntegrationCfg['readonly_synced_modules']
+        : true;
+    ?>
+    const readonlySyncedEnabled = <?= $gcbtReadonlyEnabled ? 'true' : 'false' ?>;
+    const readonlyPages = ['guruview', 'walisiswa', 'kelasjadwal'];
     const menus = [
         {
             'header': 'HOME', 'cbt': '1',
             'menu': [
                 {'name': 'Beranda', 'link': 'dashboard', 'icon': 'fas fa-desktop', 'cbt': '1'},
-                {'name': 'Profile', 'link': 'guruview', 'icon': 'fas fa-user', 'cbt': '1'},
-                {'name': 'Pengumuman', 'link': 'pengumuman', 'icon': 'fas fa-bullhorn', 'cbt': '1'},
+                {'name': 'Profile (Hanya Baca)', 'link': 'guruview', 'icon': 'fas fa-user', 'cbt': '1'},
                 {
                     'name': 'Wali Kelas', 'icon': 'fas fa-chart-pie', 'cbt': '1', 'wali': true,
                     'submenu': [
-                        {'name': 'Siswa', 'link':"walisiswa", 'icon': 'fas fa-users'},
-                        {'name': 'Struktur', 'link':"walistruktur", 'icon': 'far fa-circle'},
+                        {'name': 'Siswa (Hanya Baca)', 'link':"walisiswa", 'icon': 'fas fa-users'},
                         {'name': 'Catatan', 'link':"walicatatan", 'icon': 'fa fa-pencil-alt'}
                     ]
                 },
                 {
                     'name': 'E-Learning', 'icon': 'fas fa-chalkboard', 'cbt': '0',
                     'submenu': [
-                        {'name': "Jadwal Pelajaran", 'link': "kelasjadwal", 'icon': 'fa fa-calendar-alt'},
+                        {'name': "Jadwal Pelajaran (Hanya Baca)", 'link': "kelasjadwal", 'icon': 'fa fa-calendar-alt'},
                         {'name': "Materi", 'link': "kelasmateri/materi", 'icon': 'fa fa-pencil-ruler'},
                         {'name': "Tugas", 'link': "kelasmateri/tugas", 'icon': 'fa fa-drafting-compass'},
                         {'name': "Jadwal Materi/Tugas", 'link': "kelasmaterijadwal", 'icon': 'fa fa-calendar-alt'},
                         {'name': 'Nilai Harian', 'link':"kelasstatus", 'icon': 'far fa-clipboard'},
-                        {'name': 'Kehadiran Harian', 'link':"kelasabsensiharian", 'icon': 'fa fa-user-check'},
-                        {'name': 'Kehadiran Bulanan', 'link':"kelasabsensibulanan", 'icon': 'fa fa-tasks'},
+                        {'name': 'Kehadiran E-Learning (Harian)', 'link':"kelasabsensiharian", 'icon': 'fa fa-user-check'},
+                        {'name': 'Kehadiran E-Learning (Bulanan)', 'link':"kelasabsensibulanan", 'icon': 'fa fa-tasks'},
                         {'name': 'Rekap Nilai', 'link':"kelasnilai", 'icon': 'fa fa-trophy'},
                         {'name': 'Catatan Guru', 'link':"kelascatatan", 'icon': 'fa fa-pencil-alt'},
                     ]
@@ -77,45 +90,6 @@
                 },
             ]
         },
-        {
-            'header': 'PENILAIAN', 'cbt': '0',
-            'menu': [
-                {
-                    'name': 'Data Rapor', 'icon': 'fas fa-chart-pie', 'cbt': '0',
-                    'submenu': [
-                        {'name': 'KKM dan Bobot', 'link': 'rapor/raporkkm', 'icon': 'fa fa-balance-scale-right', 'cbt': '0'},
-                        {'name': 'Indikator Nilai', 'link': 'rapor/raporkikd', 'icon': 'fas fa-book', 'cbt': '0'},
-                    ]
-                },
-                {'name': 'Input Nilai', 'link': 'rapor/rapornilai', 'icon': 'fa fa-users', 'cbt': '0'},
-                {'name': 'Periksa Nilai', 'link': 'rapor/rapornilaiguru', 'icon': 'fa fa-users', 'cbt': '0', 'wali': true},
-                {
-                    'name': 'Input Wali Kelas', 'icon': 'fas fa-chart-pie', 'cbt': '0', 'wali': true,
-                    'submenu': [
-                        {'name': 'Sikap Spiritual', 'link': 'rapor/raporspiritual', 'icon': 'fas fa-book', 'cbt': '0'},
-                        {'name': 'Sikap Sosial', 'link': 'rapor/raporsosial', 'icon': 'fas fa-book', 'cbt': '0'},
-                        {'name': 'Prestasi', 'link': 'rapor/raporprestasi', 'icon': 'fa fa-users', 'cbt': '0'},
-                        {'name': 'Kehadiran', 'link': 'rapor/raporcatatan', 'icon': 'fa fa-users', 'cbt': '0'},
-                        {'name': 'Kenaikan', 'link': 'rapor/rapornaik', 'icon': 'fa fa-users', 'cbt': '0'},
-                    ]
-                },
-            ]
-        },
-        {
-            'header': 'CETAK', 'cbt': '0', 'wali': true,
-            'menu': [
-                {'name': 'Rapor PTS', 'link': 'rapor/cetakpts', 'icon': 'fas fa-book', 'cbt': '0'},
-                {'name': 'Rapor Akhir', 'link': 'rapor/cetakakhir', 'icon': 'fas fa-book', 'cbt': '0'},
-                {'name': 'Ledger', 'link': 'rapor/cetakleger', 'icon': 'fa fa-users', 'cbt': '0'},
-                {'name': 'DKN', 'link': 'rapor/dkn', 'icon': 'fa fa-users', 'cbt': '0'},
-            ]
-        },
-        {
-            'header': 'ARSIP', 'cbt': '0', 'wali': true,
-            'menu': [
-                {'name': 'Arsip Rapor', 'link': 'bukurapor', 'icon': 'fas fa-university', 'cbt': '0',},
-            ]
-        },
         {'name': 'LOGOUT', 'link': '', 'icon': 'fas fa-sign-out-alt', 'cbt': '1'},
     ];
 
@@ -129,7 +103,6 @@
     const isCbtMode = isLogin ? isLogin === '1' : false
     let htmlMenu = '';
     menus.forEach(function (header) {
-        console.log(header)
         if (isCbtMode && header.cbt === '0') {
             return
         }
@@ -183,5 +156,20 @@
                 </li>`;
         }
     })
-    $('#tree-menus').html(htmlMenu)
+    $('#tree-menus').html(htmlMenu);
+
+    if (readonlySyncedEnabled && readonlyPages.includes(page)) {
+        $(function () {
+            const target = $('.content-wrapper .content').first();
+            if (target.length && !$('#readonly-sync-banner').length) {
+                target.prepend(
+                    '<div id="readonly-sync-banner" class="alert alert-info shadow-sm mx-2 mt-2 mb-3" role="status">' +
+                    '<i class="fas fa-lock mr-2"></i>' +
+                    '<strong>Mode Hanya Baca:</strong> Data ini disinkronkan otomatis dari App Workspace. ' +
+                    'Untuk mengubah data, lakukan di App lalu sinkronkan ulang.' +
+                    '</div>'
+                );
+            }
+        });
+    }
 </script>

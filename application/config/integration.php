@@ -39,12 +39,28 @@ if ($rawAllowedIps !== '') {
     }
 }
 
+$rawTrustedProxies = trim((string) (getenv('CBT_TRUSTED_PROXIES') ?: ''));
+$trustedProxies = array();
+if ($rawTrustedProxies !== '') {
+    $proxyParts = preg_split('/[\s,;]+/', $rawTrustedProxies);
+    if (is_array($proxyParts)) {
+        foreach ($proxyParts as $proxyIp) {
+            $trimmedProxy = trim((string) $proxyIp);
+            if ($trimmedProxy !== '') {
+                $trustedProxies[] = $trimmedProxy;
+            }
+        }
+    }
+}
+
 $config = array(
     'workspace_url' => rtrim((string) (getenv('CBT_WORKSPACE_URL') ?: ''), '/'),
     'integration_key' => $defaultKey,
     'hmac_secret' => $defaultSecret,
     'hmac_secrets' => $hmacSecrets,
     'allowed_ips' => $allowedIps,
+    'trusted_proxies' => $trustedProxies,
+    'readonly_synced_modules' => filter_var(getenv('CBT_READONLY_SYNCED_MODULES') !== false ? getenv('CBT_READONLY_SYNCED_MODULES') : 'true', FILTER_VALIDATE_BOOLEAN),
     'hmac_tolerance_seconds' => max(1, (int) (getenv('CBT_HMAC_TOLERANCE_SECONDS') ?: 300)),
     'http_timeout_seconds' => max(1, (int) (getenv('CBT_HTTP_TIMEOUT_SECONDS') ?: 10)),
     'verify_ssl' => filter_var(getenv('CBT_VERIFY_SSL') !== false ? getenv('CBT_VERIFY_SSL') : 'true', FILTER_VALIDATE_BOOLEAN),

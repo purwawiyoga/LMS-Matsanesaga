@@ -818,8 +818,17 @@ class Integration_model extends CI_Model
         $expiresAt = null;
         $customNomor = null;
 
+        $explicitGarudaId = isset($studentData['garuda_entity_id']) && is_numeric($studentData['garuda_entity_id']) && (int) $studentData['garuda_entity_id'] > 0
+            ? (int) $studentData['garuda_entity_id']
+            : null;
+        if ($explicitGarudaId === null && $participantType === 'student' && preg_match('/^GARUDA-(\d+)$/', $participantCode, $garudaMatch) === 1) {
+            $explicitGarudaId = (int) $garudaMatch[1];
+        }
+        $hasValidTenDigitNisn = preg_match('/^\d{10}$/', $participantCode) === 1;
+        $isManualGarudaLink = ($participantType === 'student' && $explicitGarudaId !== null);
+
         if ($participantType === 'student') {
-            if ($workspaceParticipantId === '' || preg_match('/^\d{10}$/', $participantCode) !== 1) {
+            if ($workspaceParticipantId === '' || (! $hasValidTenDigitNisn && ! $isManualGarudaLink)) {
                 throw new IntegrationValidationException(
                     'invalid_nisn',
                     "Participant '{$workspaceParticipantId}' must provide a valid 10-digit NISN."
@@ -854,7 +863,30 @@ class Integration_model extends CI_Model
         );
 
         $idSiswa = null;
-        if ($link !== null) {
+        $manualTarget = null;
+        if ($isManualGarudaLink) {
+            $manualTarget = $this->fetchOne(
+                'SELECT id_siswa, nisn, nis, username, uid FROM master_siswa WHERE id_siswa = ? LIMIT 1',
+                [$explicitGarudaId]
+            );
+            if ($manualTarget === null) {
+                throw new IntegrationValidationException(
+                    'manual_link_not_found',
+                    "Master siswa ID {$explicitGarudaId} tidak ditemukan di GarudaCBT."
+                );
+            }
+            $otherLink = $this->fetchOne(
+                'SELECT * FROM integration_student_links WHERE id_siswa = ? LIMIT 1',
+                [$explicitGarudaId]
+            );
+            if ($otherLink !== null && ((string) $otherLink['workspace_participant_id'] !== $workspaceParticipantId || (string) $otherLink['participant_type'] !== $participantType)) {
+                throw new IntegrationValidationException(
+                    'nisn_conflict',
+                    "Master siswa ID {$explicitGarudaId} sudah tertaut ke peserta lain."
+                );
+            }
+            $idSiswa = $explicitGarudaId;
+        } elseif ($link !== null) {
             $idSiswa = (int) $link['id_siswa'];
         } else {
             $existingByNisn = $this->fetchOne(
@@ -877,8 +909,10 @@ class Integration_model extends CI_Model
             }
         }
 
+        $preserveExistingIdentifiers = ($isManualGarudaLink && ! $hasValidTenDigitNisn && $manualTarget !== null);
+
         // Also check if another master_siswa row already uses this NISN when updating an existing linked student
-        if ($idSiswa !== null) {
+        if ($idSiswa !== null && ! $preserveExistingIdentifiers) {
             $collision = $this->fetchOne(
                 'SELECT id_siswa FROM master_siswa WHERE nisn = ? AND id_siswa <> ? LIMIT 1',
                 [$participantCode, $idSiswa]
@@ -891,10 +925,29 @@ class Integration_model extends CI_Model
             }
         }
 
-        $userRow = $this->fetchOne('SELECT id FROM users WHERE username = ? LIMIT 1', [$participantCode]);
+        if ($preserveExistingIdentifiers) {
+            $effectiveNisn = trim((string) ($manualTarget['nisn'] ?? '')) !== ''
+                ? trim((string) $manualTarget['nisn'])
+                : $participantCode;
+            $effectiveUsername = trim((string) ($manualTarget['username'] ?? '')) !== ''
+                ? trim((string) $manualTarget['username'])
+                : $effectiveNisn;
+            $rawNis = trim((string) ($studentData['nis'] ?? ''));
+            $effectiveNis = ($rawNis !== '' && $rawNis !== $participantCode)
+                ? substr($rawNis, 0, 20)
+                : (trim((string) ($manualTarget['nis'] ?? '')) !== ''
+                    ? trim((string) $manualTarget['nis'])
+                    : substr($effectiveNisn, 0, 20));
+        } else {
+            $effectiveNisn = $participantCode;
+            $effectiveUsername = $participantCode;
+            $effectiveNis = $nis !== '' ? $nis : $participantCode;
+        }
+
+        $userRow = $this->fetchOne('SELECT id FROM users WHERE username = ? LIMIT 1', [$effectiveUsername]);
         if ($userRow === null && $link !== null) {
             $oldCode = (string) $link['participant_code'];
-            if ($oldCode !== '' && $oldCode !== $participantCode) {
+            if ($oldCode !== '' && $oldCode !== $effectiveUsername) {
                 $userRow = $this->fetchOne('SELECT id FROM users WHERE username = ? LIMIT 1', [$oldCode]);
             }
         }
@@ -902,16 +955,23 @@ class Integration_model extends CI_Model
         $unusableHash = $this->makeUnusablePasswordHash();
         if ($userRow !== null) {
             $idUser = (int) $userRow['id'];
-            $this->execute(
-                'UPDATE users SET username = ?, active = 1, first_name = ? WHERE id = ?',
-                [$participantCode, $name, $idUser]
-            );
+            if ($preserveExistingIdentifiers) {
+                $this->execute(
+                    'UPDATE users SET active = 1, first_name = ? WHERE id = ?',
+                    [$name, $idUser]
+                );
+            } else {
+                $this->execute(
+                    'UPDATE users SET username = ?, active = 1, first_name = ? WHERE id = ?',
+                    [$effectiveUsername, $name, $idUser]
+                );
+            }
         } else {
             $idUser = $this->insertRow('users', [
                 'ip_address' => '127.0.0.1',
-                'username' => $participantCode,
+                'username' => $effectiveUsername,
                 'password' => $unusableHash,
-                'email' => substr($participantCode . '@siswa.cbt.local', 0, 254),
+                'email' => substr($effectiveUsername . '@siswa.cbt.local', 0, 254),
                 'created_on' => time(),
                 'active' => 1,
                 'first_name' => $name,
@@ -929,17 +989,24 @@ class Integration_model extends CI_Model
             $uid = ($existingSiswa !== null && trim((string) ($existingSiswa['uid'] ?? '')) !== '')
                 ? (string) $existingSiswa['uid']
                 : $this->generateUuidV4();
-            $this->execute(
-                'UPDATE master_siswa SET nisn = ?, nis = ?, nama = ?, username = ?, kelas_awal = ?, uid = ? WHERE id_siswa = ?',
-                [$participantCode, $nis, $name, $participantCode, $grade, $uid, $idSiswa]
-            );
+            if ($preserveExistingIdentifiers) {
+                $this->execute(
+                    'UPDATE master_siswa SET nama = ?, kelas_awal = ?, uid = ? WHERE id_siswa = ?',
+                    [$name, $grade, $uid, $idSiswa]
+                );
+            } else {
+                $this->execute(
+                    'UPDATE master_siswa SET nisn = ?, nis = ?, nama = ?, username = ?, kelas_awal = ?, uid = ? WHERE id_siswa = ?',
+                    [$effectiveNisn, $effectiveNis, $name, $effectiveUsername, $grade, $uid, $idSiswa]
+                );
+            }
         } else {
             $uid = $this->generateUuidV4();
             $idSiswa = $this->insertRow('master_siswa', [
-                'nisn' => $participantCode,
-                'nis' => $nis !== '' ? $nis : $participantCode,
+                'nisn' => $effectiveNisn,
+                'nis' => $effectiveNis,
                 'nama' => $name,
-                'username' => $participantCode,
+                'username' => $effectiveUsername,
                 'password' => $unusableHash,
                 'kelas_awal' => $grade,
                 'nik' => '',
@@ -974,7 +1041,9 @@ class Integration_model extends CI_Model
 
         // cbt_sesi_siswa & cbt_nomor_peserta provisioning so GarudaCBT student CBT pages list the exam
         $this->ensureCbtSesiSiswa($idSiswa, $idKelas, $idTp, $idSmt);
-        $this->ensureCbtNomorPeserta($idSiswa, $idTp, $idSmt, $grade, $customNomor);
+        $examParticipantNumber = trim((string) ($studentData['exam_participant_number'] ?? ''));
+        $effectiveNomor = $examParticipantNumber !== '' ? substr($examParticipantNumber, 0, 20) : $customNomor;
+        $this->ensureCbtNomorPeserta($idSiswa, $idTp, $idSmt, $grade, $effectiveNomor);
 
         if ($link !== null) {
             $this->execute(
@@ -1105,6 +1174,10 @@ class Integration_model extends CI_Model
         $academicYear = trim((string) ($payload['academic_year'] ?? ''));
         $semester = trim((string) ($payload['semester'] ?? ''));
 
+        if (! empty($payload['auto_activate_term']) && $academicYear !== '') {
+            $this->ensureActiveTerm($academicYear, $semester);
+        }
+
         $termCheck = $this->validateActiveTerm($academicYear, $semester);
         if (! $termCheck['valid']) {
             throw new IntegrationValidationException(
@@ -1126,6 +1199,7 @@ class Integration_model extends CI_Model
         $teachersInput = is_array($payload['teachers'] ?? null) ? $payload['teachers'] : [];
         $studentsInput = is_array($payload['students'] ?? null) ? $payload['students'] : [];
         $timetablesInput = is_array($payload['timetables'] ?? null) ? $payload['timetables'] : [];
+        $schoolProfileInput = is_array($payload['school_profile'] ?? null) ? $payload['school_profile'] : [];
         $deactivateMissing = ! empty($payload['deactivate_missing_students']);
         $activeWorkspaceIds = is_array($payload['active_workspace_student_ids'] ?? null)
             ? array_values(array_unique(array_filter(array_map(
@@ -1159,10 +1233,12 @@ class Integration_model extends CI_Model
             $teachersInput,
             $studentsInput,
             $timetablesInput,
+            $schoolProfileInput,
             $deactivateMissing,
             $activeWorkspaceIds,
             $now
         ): array {
+            $syncedSchoolProfile = $schoolProfileInput !== [] ? $this->syncSchoolProfile($schoolProfileInput) : false;
             $renamedClasses = 0;
             foreach ($classRenamesInput as $renameItem) {
                 if (! is_array($renameItem)) {
@@ -1311,10 +1387,138 @@ class Integration_model extends CI_Model
                 'synced_students' => count($syncedStudentIds),
                 'synced_timetables' => $syncedTimetables,
                 'synced_timetable_slots' => $syncedTimetableSlots,
+                'synced_school_profile' => $syncedSchoolProfile,
                 'deactivated_students' => $deactivatedStudents,
                 'conflicts' => $conflicts,
             ];
         });
+    }
+
+    /**
+     * Ensure master_tp and master_smt exist and are activated to match Workspace term.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function ensureActiveTerm(string $academicYear, string $semester): ?array
+    {
+        $year = trim($academicYear);
+        if ($year === '') {
+            return $this->getActiveTerm();
+        }
+
+        return $this->transaction(function () use ($year, $semester): ?array {
+            $tpRow = $this->fetchOne('SELECT id_tp FROM master_tp WHERE tahun = ? LIMIT 1', [$year]);
+            if ($tpRow !== null) {
+                $idTp = (int) $tpRow['id_tp'];
+            } else {
+                $idTp = $this->insertRow('master_tp', [
+                    'tahun' => substr($year, 0, 20),
+                    'active' => 0,
+                ]);
+            }
+            $this->execute('UPDATE master_tp SET active = 0 WHERE id_tp <> ?', [$idTp]);
+            $this->execute('UPDATE master_tp SET active = 1 WHERE id_tp = ?', [$idTp]);
+
+            $normSmt = $this->normalizeSemester($semester);
+            if (in_array($normSmt, ['ganjil', 'genap'], true)) {
+                $targetLabel = $normSmt === 'ganjil' ? 'Ganjil' : 'Genap';
+                $targetNama = $normSmt === 'ganjil' ? 'I (satu)' : 'II (dua)';
+                $smtRow = $this->fetchOne(
+                    'SELECT id_smt FROM master_smt WHERE LOWER(smt) = ? LIMIT 1',
+                    [$normSmt]
+                );
+                if ($smtRow !== null) {
+                    $idSmt = (int) $smtRow['id_smt'];
+                } else {
+                    $idSmt = $this->insertRow('master_smt', [
+                        'smt' => $targetLabel,
+                        'nama_smt' => $targetNama,
+                        'active' => 0,
+                    ]);
+                }
+                $this->execute('UPDATE master_smt SET active = 0 WHERE id_smt <> ?', [$idSmt]);
+                $this->execute('UPDATE master_smt SET active = 1 WHERE id_smt = ?', [$idSmt]);
+            } else {
+                $activeSmt = $this->fetchOne('SELECT id_smt FROM master_smt WHERE active = 1 LIMIT 1');
+                if ($activeSmt === null) {
+                    $firstSmt = $this->fetchOne("SELECT id_smt FROM master_smt ORDER BY CASE WHEN LOWER(smt) = 'ganjil' THEN 0 ELSE 1 END, id_smt ASC LIMIT 1");
+                    if ($firstSmt !== null) {
+                        $this->execute('UPDATE master_smt SET active = 1 WHERE id_smt = ?', [(int) $firstSmt['id_smt']]);
+                    } else {
+                        $this->insertRow('master_smt', [
+                            'smt' => 'Ganjil',
+                            'nama_smt' => 'I (satu)',
+                            'active' => 1,
+                        ]);
+                    }
+                }
+            }
+
+            return $this->getActiveTerm();
+        });
+    }
+
+    /**
+     * Update GarudaCBT school profile (setting table) from non-empty Workspace values.
+     *
+     * @param array<string, mixed> $profile
+     */
+    private function syncSchoolProfile(array $profile): bool
+    {
+        $allowedMap = [
+            'sekolah' => 50,
+            'kepsek' => 50,
+            'nip' => 30,
+            'alamat' => 500,
+            'telp' => 20,
+            'email' => 50,
+            'web' => 50,
+            'nama_aplikasi' => 100,
+            'npsn' => 10,
+            'nss' => 20,
+            'kota' => 30,
+            'provinsi' => 100,
+        ];
+
+        $updates = [];
+        foreach ($allowedMap as $column => $maxLen) {
+            if (! array_key_exists($column, $profile)) {
+                continue;
+            }
+            $val = trim((string) ($profile[$column] ?? ''));
+            if ($val === '') {
+                continue;
+            }
+            $updates[$column] = substr($val, 0, $maxLen);
+        }
+
+        if ($updates === []) {
+            return false;
+        }
+
+        try {
+            $existing = $this->fetchOne('SELECT id_setting FROM setting ORDER BY id_setting ASC LIMIT 1');
+            if ($existing !== null) {
+                $setClauses = [];
+                $params = [];
+                foreach ($updates as $col => $val) {
+                    $setClauses[] = "{$col} = ?";
+                    $params[] = $val;
+                }
+                $params[] = (int) $existing['id_setting'];
+                $this->execute(
+                    'UPDATE setting SET ' . implode(', ', $setClauses) . ' WHERE id_setting = ?',
+                    $params
+                );
+            } else {
+                $insertData = array_merge(['id_setting' => 1], $updates);
+                $this->insertRow('setting', $insertData);
+            }
+
+            return true;
+        } catch (Throwable) {
+            return false;
+        }
     }
 
     /**
@@ -1716,6 +1920,7 @@ class Integration_model extends CI_Model
                 $kelasIds[] = $virtualClassId;
             }
 
+            $conflicts = [];
             foreach ($participantsInput as $participantItem) {
                 if (! is_array($participantItem)) {
                     continue;
@@ -1730,10 +1935,26 @@ class Integration_model extends CI_Model
                     $groupLabel = (string) ($participantItem['group_label'] ?? 'UMUM');
                     $idKelas = $this->resolveOrCreateKelas($idTp, $idSmt, $groupLabel, $grade);
                 }
+
+                try {
+                    $studentRes = $this->upsertStudent($participantItem, $idTp, $idSmt, $idKelas, $config);
+                } catch (IntegrationValidationException $e) {
+                    if (in_array($e->getErrorCode(), ['nisn_conflict', 'manual_link_not_found'], true)) {
+                        $conflicts[] = [
+                            'workspace_participant_id' => trim((string) ($participantItem['workspace_participant_id'] ?? '')),
+                            'participant_code' => trim((string) ($participantItem['participant_code'] ?? '')),
+                            'name' => trim((string) ($participantItem['name'] ?? '')),
+                            'code' => $e->getErrorCode(),
+                            'message' => $e->getMessage(),
+                        ];
+
+                        continue;
+                    }
+                    throw $e;
+                }
+
                 $kelasIds[] = $idKelas;
                 $grades[] = $grade;
-
-                $studentRes = $this->upsertStudent($participantItem, $idTp, $idSmt, $idKelas, $config);
                 $studentIds[] = $studentRes['id_siswa'];
                 $wpId = trim((string) ($participantItem['workspace_participant_id'] ?? ''));
                 if ($wpId !== '') {
@@ -1814,6 +2035,7 @@ class Integration_model extends CI_Model
                     $examDate = (string) ($eventMeta['exam_date'] ?? date('Y-m-d'));
                     $duration = max(1, (int) ($eventMeta['duration_minutes'] ?? 60));
                     $requireToken = array_key_exists('require_token', $eventMeta) ? ((bool) $eventMeta['require_token'] ? 1 : 0) : 1;
+                    $initialJamKe = isset($eventMeta['jam_ke']) && is_numeric($eventMeta['jam_ke']) ? max(0, (int) $eventMeta['jam_ke']) : 0;
 
                     $idJadwal = $this->insertRow('cbt_jadwal', [
                         'id_tp' => (string) $idTp,
@@ -1831,18 +2053,27 @@ class Integration_model extends CI_Model
                         'status' => 0,
                         'ulang' => 0,
                         'reset_login' => 0,
+                        'jam_ke' => $initialJamKe,
                     ]);
                 }
             }
 
-            // Update schedule date/duration/token on existing cbt_jadwal without touching active status or questions
+            // Update schedule date/duration/token/jam_ke on existing cbt_jadwal without touching active status or questions
             $examDate = (string) ($eventMeta['exam_date'] ?? date('Y-m-d'));
             $duration = max(1, (int) ($eventMeta['duration_minutes'] ?? 60));
             $requireToken = array_key_exists('require_token', $eventMeta) ? ((bool) $eventMeta['require_token'] ? 1 : 0) : 1;
-            $this->execute(
-                'UPDATE cbt_jadwal SET id_tp = ?, id_smt = ?, id_jenis = ?, tgl_mulai = ?, tgl_selesai = ?, durasi_ujian = ?, token = ?, hasil_tampil = 0 WHERE id_jadwal = ?',
-                [(string) $idTp, (string) $idSmt, $idJenis, substr($examDate, 0, 20), substr($examDate, 0, 20), $duration, $requireToken, $idJadwal]
-            );
+            $jamKe = isset($eventMeta['jam_ke']) && is_numeric($eventMeta['jam_ke']) ? max(0, (int) $eventMeta['jam_ke']) : null;
+            if ($jamKe !== null) {
+                $this->execute(
+                    'UPDATE cbt_jadwal SET id_tp = ?, id_smt = ?, id_jenis = ?, tgl_mulai = ?, tgl_selesai = ?, durasi_ujian = ?, token = ?, hasil_tampil = 0, jam_ke = ? WHERE id_jadwal = ?',
+                    [(string) $idTp, (string) $idSmt, $idJenis, substr($examDate, 0, 20), substr($examDate, 0, 20), $duration, $requireToken, $jamKe, $idJadwal]
+                );
+            } else {
+                $this->execute(
+                    'UPDATE cbt_jadwal SET id_tp = ?, id_smt = ?, id_jenis = ?, tgl_mulai = ?, tgl_selesai = ?, durasi_ujian = ?, token = ?, hasil_tampil = 0 WHERE id_jadwal = ?',
+                    [(string) $idTp, (string) $idSmt, $idJenis, substr($examDate, 0, 20), substr($examDate, 0, 20), $duration, $requireToken, $idJadwal]
+                );
+            }
 
             $roomAssignments = is_array($payload['room_assignments'] ?? null) ? $payload['room_assignments'] : [];
             $syncedRoomIds = [];
@@ -1861,9 +2092,18 @@ class Integration_model extends CI_Model
                 $sessionCode = isset($roomItem['session_code']) && trim((string) $roomItem['session_code']) !== ''
                     ? trim((string) $roomItem['session_code'])
                     : null;
+                $sessionName = isset($roomItem['session_name']) && trim((string) $roomItem['session_name']) !== ''
+                    ? trim((string) $roomItem['session_name'])
+                    : null;
+                $sessionStart = isset($roomItem['session_start']) && trim((string) $roomItem['session_start']) !== ''
+                    ? trim((string) $roomItem['session_start'])
+                    : (isset($eventMeta['starts_at']) ? trim((string) $eventMeta['starts_at']) : null);
+                $sessionEnd = isset($roomItem['session_end']) && trim((string) $roomItem['session_end']) !== ''
+                    ? trim((string) $roomItem['session_end'])
+                    : (isset($eventMeta['ends_at']) ? trim((string) $eventMeta['ends_at']) : null);
 
                 $idRuang = $this->resolveOrCreateCbtRuang($roomName, $roomCode);
-                $idSesi = $this->resolveOrCreateCbtSesi($sessionCode);
+                $idSesi = $this->resolveOrCreateCbtSesi($sessionCode, $sessionName, $sessionStart, $sessionEnd);
                 $syncedRoomIds[] = $idRuang;
 
                 $seatedIds = is_array($roomItem['student_workspace_ids'] ?? null) ? $roomItem['student_workspace_ids'] : [];
@@ -1979,7 +2219,7 @@ class Integration_model extends CI_Model
                 'synced_proctors' => $syncedProctorRows,
                 'revoked_teachers' => $revokedTeachers,
                 'revoked_students' => $revokedStudents,
-                'conflicts' => [],
+                'conflicts' => $conflicts,
             ];
         });
     }
@@ -2299,16 +2539,48 @@ class Integration_model extends CI_Model
         ]);
     }
 
-    private function resolveOrCreateCbtSesi(?string $sessionCode = null): int
-    {
-        $cleanCode = $sessionCode !== null ? trim($sessionCode) : '';
+    private function resolveOrCreateCbtSesi(
+        ?string $sessionCode = null,
+        ?string $sessionName = null,
+        ?string $startTime = null,
+        ?string $endTime = null
+    ): int {
+        $cleanCode = $sessionCode !== null ? substr(trim($sessionCode), 0, 10) : '';
+        $normStart = $this->normalizeSessionTime($startTime);
+        $normEnd = $this->normalizeSessionTime($endTime);
+        $hasTimes = ($normStart !== null && $normEnd !== null);
+        $cleanName = ($sessionName !== null && trim($sessionName) !== '')
+            ? substr(trim($sessionName), 0, 50)
+            : ($cleanCode !== '' ? ('Sesi ' . ltrim(strtoupper($cleanCode), 'S')) : 'Sesi 1');
+        if (trim($cleanName) === 'Sesi') {
+            $cleanName = $cleanCode !== '' ? $cleanCode : 'Sesi 1';
+        }
+
         if ($cleanCode !== '') {
             $row = $this->fetchOne(
                 'SELECT id_sesi FROM cbt_sesi WHERE LOWER(kode_sesi) = ? LIMIT 1',
                 [strtolower($cleanCode)]
             );
             if ($row !== null) {
-                return (int) $row['id_sesi'];
+                $idSesi = (int) $row['id_sesi'];
+                if ($hasTimes) {
+                    $this->execute(
+                        'UPDATE cbt_sesi SET nama_sesi = ?, waktu_mulai = ?, waktu_akhir = ?, aktif = 1 WHERE id_sesi = ?',
+                        [$cleanName, $normStart, $normEnd, $idSesi]
+                    );
+                }
+
+                return $idSesi;
+            }
+
+            if ($hasTimes) {
+                return $this->insertRow('cbt_sesi', [
+                    'nama_sesi' => $cleanName,
+                    'kode_sesi' => $cleanCode,
+                    'waktu_mulai' => $normStart,
+                    'waktu_akhir' => $normEnd,
+                    'aktif' => 1,
+                ]);
             }
         }
 
@@ -2325,10 +2597,25 @@ class Integration_model extends CI_Model
         return $this->insertRow('cbt_sesi', [
             'nama_sesi' => 'Sesi 1',
             'kode_sesi' => 'S1',
-            'waktu_mulai' => '07:00:00',
-            'waktu_akhir' => '17:00:00',
+            'waktu_mulai' => $normStart ?? '07:00:00',
+            'waktu_akhir' => $normEnd ?? '17:00:00',
             'aktif' => 1,
         ]);
+    }
+
+    private function normalizeSessionTime(?string $time): ?string
+    {
+        if ($time === null) {
+            return null;
+        }
+        $trimmed = trim($time);
+        if (preg_match('/^(\d{2}):(\d{2})(?::(\d{2}))?$/', $trimmed, $m) === 1) {
+            $sec = $m[3] ?? '00';
+
+            return sprintf('%s:%s:%s', $m[1], $m[2], $sec);
+        }
+
+        return null;
     }
 
     private function combineDateTime(string $date, string $time): ?string
@@ -2895,10 +3182,18 @@ class Integration_model extends CI_Model
             $scores = $this->extractScoresForAttempt($idJadwal, $idSiswa, $nilai, $active);
 
             if ($active !== null) {
+                $event = $this->getExamEventByJadwal($idJadwal);
+                $wasSubmittedOrSynced = ((string) ($active['attempt_status'] ?? '') === 'submitted')
+                    || ((int) ($active['grading_revision'] ?? 0) > 0);
+                $nextRevision = ($event !== null && $wasSubmittedOrSynced)
+                    ? (((int) ($active['grading_revision'] ?? 0)) + 1)
+                    : (int) ($active['grading_revision'] ?? 0);
+
                 $this->execute(
                     'UPDATE integration_cbt_attempts
                      SET is_active = 0,
                          attempt_status = ?,
+                         grading_revision = ?,
                          pg_nilai = ?,
                          kompleks_nilai = ?,
                          jodohkan_nilai = ?,
@@ -2911,6 +3206,7 @@ class Integration_model extends CI_Model
                      WHERE attempt_id = ?',
                     [
                         'reset_archived',
+                        $nextRevision,
                         $scores['pg_nilai'],
                         $scores['kompleks_nilai'],
                         $scores['jodohkan_nilai'],
@@ -2924,7 +3220,12 @@ class Integration_model extends CI_Model
                     ]
                 );
 
-                return $this->fetchOne('SELECT * FROM integration_cbt_attempts WHERE attempt_id = ? LIMIT 1', [(string) $active['attempt_id']]);
+                $archived = $this->fetchOne('SELECT * FROM integration_cbt_attempts WHERE attempt_id = ? LIMIT 1', [(string) $active['attempt_id']]);
+                if ($archived !== null && $event !== null && $wasSubmittedOrSynced) {
+                    $this->enqueueOutbox((string) $archived['attempt_id'], $nextRevision, $this->buildResultPayload($archived));
+                }
+
+                return $archived;
             }
 
             $event = $this->getExamEventByJadwal($idJadwal);
@@ -3222,7 +3523,11 @@ class Integration_model extends CI_Model
     {
         if ($participantCode === null || $participantCode === '') {
             $siswa = $this->fetchOne('SELECT nisn FROM master_siswa WHERE id_siswa = ? LIMIT 1', [(int) $attempt['id_siswa']]);
-            $participantCode = $siswa !== null ? (string) $siswa['nisn'] : '';
+            $participantCode = $siswa !== null ? trim((string) $siswa['nisn']) : '';
+            if ($participantCode === '') {
+                $studentLink = $this->findStudentLinkBySiswaId((int) $attempt['id_siswa']);
+                $participantCode = $studentLink !== null ? trim((string) ($studentLink['participant_code'] ?? '')) : '';
+            }
         }
 
         return [
@@ -3336,12 +3641,12 @@ class Integration_model extends CI_Model
     }
 
     /**
-     * @return array{pending:int, failed:int, sent:int}
+     * @return array{pending:int, failed:int, permanent_failed:int, sent:int}
      */
     public function getOutboxStats(): array
     {
         $rows = $this->fetchAll('SELECT status, COUNT(*) AS cnt FROM integration_result_outbox GROUP BY status');
-        $stats = ['pending' => 0, 'failed' => 0, 'sent' => 0];
+        $stats = ['pending' => 0, 'failed' => 0, 'permanent_failed' => 0, 'sent' => 0];
         foreach ($rows as $row) {
             $st = (string) ($row['status'] ?? '');
             if (array_key_exists($st, $stats)) {
@@ -3361,15 +3666,24 @@ class Integration_model extends CI_Model
         );
     }
 
-    public function markOutboxFailed(int $outboxId, string $errorMessage, int $currentAttempts): void
+    public function markOutboxFailed(int $outboxId, string $errorMessage, int $currentAttempts, bool $permanent = false): void
     {
         $nextAttempt = $currentAttempts + 1;
-        $backoffSchedule = [60, 300, 900, 3600];
-        $delaySeconds = $backoffSchedule[min($nextAttempt - 1, count($backoffSchedule) - 1)];
-
         $tz = new DateTimeZone('Asia/Jakarta');
         $nowObj = new DateTimeImmutable('now', $tz);
         $now = $nowObj->format('Y-m-d H:i:s');
+
+        if ($permanent) {
+            $this->execute(
+                "UPDATE integration_result_outbox SET status = 'permanent_failed', attempts = ?, next_retry_at = NULL, last_error = ?, updated_at = ? WHERE id = ?",
+                [$nextAttempt, substr($errorMessage, 0, 2000), $now, $outboxId]
+            );
+
+            return;
+        }
+
+        $backoffSchedule = [60, 300, 900, 3600];
+        $delaySeconds = $backoffSchedule[min($nextAttempt - 1, count($backoffSchedule) - 1)];
         $nextRetryAt = $nowObj->modify("+{$delaySeconds} seconds")->format('Y-m-d H:i:s');
 
         $this->execute(

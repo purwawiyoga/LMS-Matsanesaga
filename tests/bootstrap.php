@@ -662,6 +662,32 @@ if (! function_exists('garuda_test_create_sqlite_db')) {
             jam_ke INTEGER NOT NULL,
             id_mapel INTEGER NULL
         );
+
+        CREATE TABLE setting (
+            id_setting INTEGER PRIMARY KEY,
+            kode_sekolah TEXT NULL,
+            sekolah TEXT NULL,
+            npsn TEXT NULL,
+            nss TEXT NULL,
+            jenjang INTEGER NULL,
+            kepsek TEXT NULL,
+            nip TEXT NULL,
+            tanda_tangan TEXT NULL,
+            alamat TEXT NULL,
+            desa TEXT NULL,
+            kecamatan TEXT NULL,
+            kota TEXT NULL,
+            provinsi TEXT NULL,
+            kode_pos INTEGER NULL,
+            telp TEXT NULL,
+            fax TEXT NULL,
+            web TEXT NULL,
+            email TEXT NULL,
+            nama_aplikasi TEXT NULL,
+            logo_kanan TEXT NULL,
+            logo_kiri TEXT NULL,
+            satuan_pendidikan TEXT NULL
+        );
         SQL;
 
         $pdo->exec($schemaSql);
@@ -675,6 +701,7 @@ if (! function_exists('garuda_test_create_sqlite_db')) {
             $pdo->exec("INSERT INTO cbt_ruang (id_ruang, nama_ruang, kode_ruang) VALUES (1, 'Ruang 1', 'R1')");
             $pdo->exec("INSERT INTO cbt_sesi (id_sesi, nama_sesi, kode_sesi, waktu_mulai, waktu_akhir, aktif) VALUES (1, 'Sesi 1', 'S1', '07:00:00', '17:00:00', 1)");
             $pdo->exec("INSERT INTO level_guru (id_level, level) VALUES (1, 'Kepala Sekolah'), (2, 'Wakil Kepala Sekolah'), (3, 'Bimbingan Konseling'), (4, 'Walikelas'), (5, 'Guru')");
+            $pdo->exec("INSERT INTO setting (id_setting, sekolah, nama_aplikasi) VALUES (1, 'MTsN Default', 'GarudaCBT')");
         }
 
         return $pdo;

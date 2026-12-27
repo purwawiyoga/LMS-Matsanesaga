@@ -348,5 +348,129 @@ require_once __DIR__ . '/bootstrap.php';
     garuda_test_assert($ciModel->consumeNonce('ci-key', 'ci-nonce-1', 300) === false, 'consumeNonce() must return false when $ciDb->error() reports non-zero code');
     garuda_test_assert($spyCiDb->errorCalls === 2 && $spyCiDb->db_debug === true, 'consumeNonce() must restore db_debug = true even on DB error');
 
+    // 9. Stage-1 regression: manual student linking via garuda_entity_id / GARUDA-{id}
+    $legacySiswaId = $model->insertRow('master_siswa', [
+        'nisn' => '1122334455',
+        'nis' => 'LGC-01',
+        'nama' => 'Siswa Legacy Manual',
+        'username' => 'legacy_user_01',
+        'password' => password_hash('unused', PASSWORD_BCRYPT),
+        'kelas_awal' => 8,
+        'nik' => '',
+        'warga_negara' => 'Indonesia',
+        'uid' => $model->generateUuidV4(),
+    ]);
+    $manualKelasId = $model->resolveOrCreateKelas(1, 1, '8A', 8);
+
+    // Link via GARUDA-{id} without 10-digit NISN: preserves existing nisn & username
+    $manualLinkRes = $model->upsertStudent([
+        'participant_type' => 'student',
+        'workspace_participant_id' => '501',
+        'participant_code' => 'GARUDA-' . $legacySiswaId,
+        'name' => 'Siswa Legacy Updated',
+        'group_label' => '8A',
+        'grade' => 8,
+    ], 1, 1, $manualKelasId);
+    garuda_test_assert($manualLinkRes['id_siswa'] === $legacySiswaId, 'Manual GARUDA-{id} link must target existing master_siswa.id_siswa');
+    $manualSiswaRow = $model->fetchOne('SELECT nisn, username, nama FROM master_siswa WHERE id_siswa = ?', [$legacySiswaId]);
+    garuda_test_assert(
+        $manualSiswaRow !== null
+        && $manualSiswaRow['nisn'] === '1122334455'
+        && $manualSiswaRow['username'] === 'legacy_user_01'
+        && $manualSiswaRow['nama'] === 'Siswa Legacy Updated',
+        'Manual GARUDA-{id} link must preserve existing master_siswa.nisn and username'
+    );
+    $manualStudentLink = $model->findStudentLinkByParticipant('student', '501');
+    garuda_test_assert(
+        $manualStudentLink !== null
+        && (int) $manualStudentLink['id_siswa'] === $legacySiswaId
+        && $manualStudentLink['participant_code'] === 'GARUDA-' . $legacySiswaId,
+        'integration_student_links must store GARUDA-{id} code for manual link'
+    );
+
+    // Explicit garuda_entity_id with missing row -> manual_link_not_found
+    $missingManualCode = '';
+    try {
+        $model->upsertStudent([
+            'participant_type' => 'student',
+            'workspace_participant_id' => '502',
+            'participant_code' => 'GARUDA-999999',
+            'garuda_entity_id' => 999999,
+            'name' => 'Tidak Ada',
+            'group_label' => '8A',
+            'grade' => 8,
+        ], 1, 1, $manualKelasId);
+    } catch (IntegrationValidationException $e) {
+        $missingManualCode = $e->getErrorCode();
+    }
+    garuda_test_assert($missingManualCode === 'manual_link_not_found', 'Missing garuda_entity_id must throw manual_link_not_found');
+
+    // Conflicting garuda_entity_id already linked to workspace participant 501 -> nisn_conflict
+    $conflictManualCode = '';
+    try {
+        $model->upsertStudent([
+            'participant_type' => 'student',
+            'workspace_participant_id' => '503',
+            'participant_code' => 'GARUDA-' . $legacySiswaId,
+            'garuda_entity_id' => $legacySiswaId,
+            'name' => 'Tabrakan Manual',
+            'group_label' => '8A',
+            'grade' => 8,
+        ], 1, 1, $manualKelasId);
+    } catch (IntegrationValidationException $e) {
+        $conflictManualCode = $e->getErrorCode();
+    }
+    garuda_test_assert($conflictManualCode === 'nisn_conflict', 'Already-linked garuda_entity_id must throw nisn_conflict');
+
+    // 10. Stage-1 regression: archiveActiveAttempt() enqueues reset_archived ONLY for submitted/synced attempts
+    $submittedResetAttempt = $model->getOrCreateActiveAttempt($idJadwal, $idSiswa1);
+    $model->execute(
+        "UPDATE integration_cbt_attempts SET attempt_status = 'submitted', grading_revision = 1, total_nilai = 75 WHERE attempt_id = ?",
+        [(string) $submittedResetAttempt['attempt_id']]
+    );
+    $archivedSubmitted = $model->archiveActiveAttempt($idJadwal, $idSiswa1);
+    garuda_test_assert(
+        $archivedSubmitted !== null
+        && $archivedSubmitted['attempt_status'] === 'reset_archived'
+        && (int) $archivedSubmitted['grading_revision'] === 2,
+        'Archiving a submitted synced attempt must bump grading_revision to 2'
+    );
+    $resetOutboxRow = $model->fetchOne(
+        'SELECT * FROM integration_result_outbox WHERE attempt_id = ? AND grading_revision = 2',
+        [(string) $submittedResetAttempt['attempt_id']]
+    );
+    $resetOutboxPayload = $resetOutboxRow !== null ? json_decode((string) $resetOutboxRow['payload_json'], true) : null;
+    garuda_test_assert(
+        is_array($resetOutboxPayload) && ($resetOutboxPayload['attempt_status'] ?? '') === 'reset_archived',
+        'Archiving a submitted synced attempt must enqueue reset_archived payload to outbox'
+    );
+
+    // Unsubmitted in_progress attempt with grading_revision=0 must NOT enqueue outbox on reset
+    $inProgressAttempt = $model->getOrCreateActiveAttempt($idJadwal, $idSiswa1);
+    $archivedInProgress = $model->archiveActiveAttempt($idJadwal, $idSiswa1);
+    garuda_test_assert(
+        $archivedInProgress !== null && $archivedInProgress['attempt_status'] === 'reset_archived' && (int) $archivedInProgress['grading_revision'] === 0,
+        'Archiving an in_progress attempt must keep grading_revision=0'
+    );
+    $noOutboxForInProgress = $model->fetchOne(
+        'SELECT id FROM integration_result_outbox WHERE attempt_id = ?',
+        [(string) $inProgressAttempt['attempt_id']]
+    );
+    garuda_test_assert($noOutboxForInProgress === null, 'Archiving an unsubmitted attempt must NOT enqueue outbox');
+
+    // 11. Stage-1 regression: pre_controller() fails closed with HTTP 503 when DB is unavailable on local auth routes
+    $failClosedHooks = (new Integration_hooks())
+        ->setTestMode(true)
+        ->setTestContext(null, ['class' => 'auth', 'method' => 'cek_login', 'segments' => [], 'simulate_db_failure' => true]);
+    garuda_test_assert(
+        $failClosedHooks->pre_controller() === false && ($failClosedHooks->getLastResponse()['status'] ?? 0) === 503,
+        'pre_controller must fail closed with 503 on auth/cek_login when DB is unreachable'
+    );
+    $failClosedHooks->setTestContext(null, ['class' => 'auth', 'method' => 'forgot_password', 'segments' => [], 'simulate_db_failure' => true]);
+    garuda_test_assert(
+        $failClosedHooks->pre_controller() === false && ($failClosedHooks->getLastResponse()['status'] ?? 0) === 503,
+        'pre_controller must fail closed with 503 on auth/forgot_password when DB is unreachable'
+    );
+
     echo "[PASS] IntegrationModelAndArchiveTest\n";
 })();

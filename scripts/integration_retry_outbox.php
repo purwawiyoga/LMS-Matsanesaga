@@ -31,6 +31,7 @@ if (! function_exists('garuda_run_outbox_retry_and_cleanup')) {
 
         $sent = 0;
         $failed = 0;
+        $permanentFailed = 0;
 
         foreach ($dueRows as $row) {
             $payload = json_decode((string) ($row['payload_json'] ?? ''), true);
@@ -38,31 +39,50 @@ if (! function_exists('garuda_run_outbox_retry_and_cleanup')) {
                 $model->markOutboxFailed(
                     (int) $row['id'],
                     'Invalid outbox payload_json.',
-                    (int) ($row['attempts'] ?? 0)
+                    (int) ($row['attempts'] ?? 0),
+                    true
                 );
                 $failed++;
+                $permanentFailed++;
                 continue;
             }
 
-            $response = $client->sendResult($payload, 3);
+            $response = $client->sendResult($payload, null);
             if (! empty($response['ok'])) {
                 $model->markOutboxSent((int) $row['id']);
                 $sent++;
             } else {
-                $errorDetail = trim((string) ($response['error'] ?? ''));
-                if ($errorDetail === '' && is_array($response['json']) && isset($response['json']['message'])) {
-                    $errorDetail = (string) $response['json']['message'];
+                $httpStatus = (int) ($response['status'] ?? 0);
+                $errorParts = [];
+                $rawError = trim((string) ($response['error'] ?? ''));
+                if ($rawError !== '') {
+                    $errorParts[] = $rawError;
                 }
-                if ($errorDetail === '') {
-                    $errorDetail = 'HTTP ' . (int) ($response['status'] ?? 0);
+                if (is_array($response['json'] ?? null)) {
+                    $jsonCode = trim((string) ($response['json']['code'] ?? ''));
+                    $jsonMessage = trim((string) ($response['json']['message'] ?? ''));
+                    if ($jsonCode !== '') {
+                        $errorParts[] = $jsonCode;
+                    }
+                    if ($jsonMessage !== '') {
+                        $errorParts[] = $jsonMessage;
+                    }
                 }
+                $errorDetail = $errorParts !== []
+                    ? implode(': ', array_values(array_unique($errorParts)))
+                    : ('HTTP ' . $httpStatus);
+                $permanent = ($httpStatus === 422);
 
                 $model->markOutboxFailed(
                     (int) $row['id'],
                     $errorDetail,
-                    (int) ($row['attempts'] ?? 0)
+                    (int) ($row['attempts'] ?? 0),
+                    $permanent
                 );
                 $failed++;
+                if ($permanent) {
+                    $permanentFailed++;
+                }
             }
         }
 
@@ -72,6 +92,7 @@ if (! function_exists('garuda_run_outbox_retry_and_cleanup')) {
             'processed' => count($dueRows),
             'sent' => $sent,
             'failed' => $failed,
+            'permanent_failed' => $permanentFailed,
             'purged_nonces' => $purgedNonces,
         ];
     }

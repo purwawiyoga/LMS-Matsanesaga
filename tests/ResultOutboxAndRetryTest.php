@@ -353,5 +353,72 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'scripts' . DIRECTORY_SEPA
     $outboxAfterSuccess = $model->fetchOne('SELECT * FROM integration_result_outbox WHERE attempt_id = ?', [$attemptObj1['attempt_id']]);
     garuda_test_assert($outboxAfterSuccess['status'] === 'sent' && ! empty($outboxAfterSuccess['sent_at']) && $outboxAfterSuccess['last_error'] === null, 'Sent outbox row must record sent_at and clear last_error');
 
+    // 5. Stage-1 regression: bestEffortFlushOutbox captures JSON code+message on 409 and marks 422 permanent_failed
+    $hookRespStatus = 409;
+    $hookRespBody = ['status' => 'rejected', 'code' => 'grading_closed', 'message' => 'Penilaian sudah ditutup'];
+    $hookClient = new Integration_client([
+        'db' => $pdo,
+        'config' => [
+            'workspace_url' => 'https://workspace.example.test',
+            'integration_key' => $key,
+            'hmac_secret' => $secret,
+            'hmac_secrets' => [$key => $secret],
+            'http_timeout_seconds' => 10,
+        ],
+        'http_transport' => static function ($method, $url, $headers, $rawBody, $timeout) use (&$hookRespStatus, &$hookRespBody, &$sentRequests): array {
+            $sentRequests[] = compact('method', 'url', 'headers', 'rawBody', 'timeout');
+
+            return [
+                'status' => $hookRespStatus,
+                'body' => json_encode($hookRespBody),
+            ];
+        },
+    ]);
+
+    $model->execute("UPDATE cbt_nilai SET essai_nilai = '38', dikoreksi = 1 WHERE id_jadwal = ? AND id_siswa = ?", [$idJadwalEssay, $siswa1]);
+    $_POST = [
+        'jadwal' => (string) $idJadwalEssay,
+        'nilai' => json_encode([['id_siswa' => $siswa1, 'id_jadwal' => $idJadwalEssay]]),
+    ];
+    $ci409 = garuda_test_make_ci_stub($pdo, [
+        'class' => 'cbtnilai',
+        'method' => 'simpankoreksiessai',
+        'integration_client' => $hookClient,
+    ]);
+    (new Integration_hooks())->setTestMode(true)->setTestContext($pdo, [
+        'class' => 'cbtnilai',
+        'method' => 'simpankoreksiessai',
+        'ci' => $ci409,
+    ])->post_controller();
+
+    $outbox409 = $model->fetchOne('SELECT status, last_error FROM integration_result_outbox WHERE attempt_id = ? AND grading_revision = 3', [$attemptEssay['attempt_id']]);
+    garuda_test_assert(
+        $outbox409 !== null
+        && $outbox409['status'] === 'failed'
+        && str_contains((string) $outbox409['last_error'], 'grading_closed')
+        && str_contains((string) $outbox409['last_error'], 'Penilaian sudah ditutup'),
+        'bestEffortFlushOutbox must capture JSON code and message in last_error on 409'
+    );
+
+    // Trigger 422 via CLI helper -> must use configured timeout (10s) and mark permanent_failed
+    $hookRespStatus = 422;
+    $hookRespBody = ['status' => 'rejected', 'code' => 'participant_not_in_event', 'message' => 'Tidak terdaftar'];
+    $model->execute("UPDATE integration_result_outbox SET next_retry_at = ? WHERE attempt_id = ? AND grading_revision = 3", [$pastDueJakarta, $attemptEssay['attempt_id']]);
+    $cli422Run = garuda_run_outbox_retry_and_cleanup($pdo, $hookClient, 50, $attemptEssay['attempt_id'], false);
+    $lastSent = end($sentRequests);
+    $outbox422 = $model->fetchOne('SELECT status, next_retry_at, last_error FROM integration_result_outbox WHERE attempt_id = ? AND grading_revision = 3', [$attemptEssay['attempt_id']]);
+    garuda_test_assert(
+        $cli422Run['permanent_failed'] === 1
+        && ($lastSent['timeout'] ?? 0) === 10
+        && $outbox422 !== null
+        && $outbox422['status'] === 'permanent_failed'
+        && $outbox422['next_retry_at'] === null
+        && str_contains((string) $outbox422['last_error'], 'participant_not_in_event'),
+        'CLI retry helper must use configured timeout (10s) and mark HTTP 422 permanent_failed'
+    );
+
+    $cliSkipRun = garuda_run_outbox_retry_and_cleanup($pdo, $hookClient, 50, $attemptEssay['attempt_id'], true);
+    garuda_test_assert($cliSkipRun['processed'] === 0, 'CLI retry helper must skip permanent_failed rows even with force=true');
+
     echo "[PASS] ResultOutboxAndRetryTest\n";
 })();

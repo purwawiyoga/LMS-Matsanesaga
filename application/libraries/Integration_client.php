@@ -329,8 +329,8 @@ class Integration_client
             );
         }
 
-        $remoteIp = isset($srv['REMOTE_ADDR']) ? trim((string) $srv['REMOTE_ADDR']) : '';
-        if (! $this->isIpAllowed($remoteIp)) {
+        $clientIp = $this->resolveClientIp($srv, $resolvedHeaders);
+        if (! $this->isIpAllowed($clientIp)) {
             return array(
                 'ok' => false,
                 'status' => 403,
@@ -437,42 +437,149 @@ class Integration_client
     }
 
     /**
-     * @param string $remoteIp
-     * @return bool
+     * Resolve client IP honoring forwarding headers only when REMOTE_ADDR is a configured trusted proxy.
+     *
+     * @param array<string, mixed> $server
+     * @param array<string, string> $headers
+     * @return string
      */
-    protected function isIpAllowed($remoteIp)
+    protected function resolveClientIp(array $server, array $headers)
     {
-        $rawAllowed = $this->config['allowed_ips'] ?? array();
-        $allowed = array();
+        $remoteAddr = isset($server['REMOTE_ADDR']) ? trim((string) $server['REMOTE_ADDR']) : '';
+        $trustedProxies = $this->normalizeIpList($this->config['trusted_proxies'] ?? array());
 
-        if (is_array($rawAllowed)) {
-            foreach ($rawAllowed as $item) {
-                $trimmed = trim((string) $item);
-                if ($trimmed !== '') {
-                    $allowed[] = $trimmed;
+        if ($trustedProxies === array() || $remoteAddr === '' || ! $this->ipMatchesList($remoteAddr, $trustedProxies)) {
+            return $remoteAddr;
+        }
+
+        $cfIp = trim((string) ($headers['cf-connecting-ip'] ?? ''));
+        if ($cfIp !== '' && filter_var($cfIp, FILTER_VALIDATE_IP) !== false) {
+            return $cfIp;
+        }
+
+        $forwardedFor = trim((string) ($headers['x-forwarded-for'] ?? ''));
+        if ($forwardedFor !== '') {
+            $candidates = array();
+            foreach (explode(',', $forwardedFor) as $part) {
+                $candidate = trim($part);
+                if ($candidate !== '' && filter_var($candidate, FILTER_VALIDATE_IP) !== false) {
+                    $candidates[] = $candidate;
                 }
             }
-        } elseif (is_string($rawAllowed) && trim($rawAllowed) !== '') {
-            $parts = preg_split('/[\s,;]+/', $rawAllowed);
+
+            if ($candidates !== array()) {
+                for ($i = count($candidates) - 1; $i >= 0; $i--) {
+                    if (! $this->ipMatchesList($candidates[$i], $trustedProxies)) {
+                        return $candidates[$i];
+                    }
+                }
+
+                return $candidates[0];
+            }
+        }
+
+        return $remoteAddr;
+    }
+
+    /**
+     * @param mixed $rawList
+     * @return array<int, string>
+     */
+    protected function normalizeIpList($rawList)
+    {
+        $entries = array();
+        if (is_array($rawList)) {
+            foreach ($rawList as $item) {
+                $trimmed = trim((string) $item);
+                if ($trimmed !== '') {
+                    $entries[] = $trimmed;
+                }
+            }
+        } elseif (is_string($rawList) && trim($rawList) !== '') {
+            $parts = preg_split('/[\s,;]+/', $rawList);
             if (is_array($parts)) {
                 foreach ($parts as $item) {
                     $trimmed = trim((string) $item);
                     if ($trimmed !== '') {
-                        $allowed[] = $trimmed;
+                        $entries[] = $trimmed;
                     }
                 }
             }
         }
 
+        return $entries;
+    }
+
+    /**
+     * @param string $ip
+     * @param array<int, string> $entries
+     * @return bool
+     */
+    protected function ipMatchesList($ip, array $entries)
+    {
+        if ($ip === '') {
+            return false;
+        }
+
+        $ipBin = @inet_pton($ip);
+        foreach ($entries as $entry) {
+            if ($entry === $ip) {
+                return true;
+            }
+            if (strpos($entry, '/') === false || $ipBin === false) {
+                continue;
+            }
+
+            $parts = explode('/', $entry, 2);
+            $subnet = trim($parts[0]);
+            $prefixRaw = trim($parts[1]);
+            if (preg_match('/^\d+$/', $prefixRaw) !== 1) {
+                continue;
+            }
+
+            $subnetBin = @inet_pton($subnet);
+            if ($subnetBin === false || strlen($subnetBin) !== strlen($ipBin)) {
+                continue;
+            }
+
+            $maxBits = strlen($ipBin) * 8;
+            $prefix = (int) $prefixRaw;
+            if ($prefix < 0 || $prefix > $maxBits) {
+                continue;
+            }
+
+            $fullBytes = intdiv($prefix, 8);
+            $remainderBits = $prefix % 8;
+
+            if ($fullBytes > 0 && substr($ipBin, 0, $fullBytes) !== substr($subnetBin, 0, $fullBytes)) {
+                continue;
+            }
+            if ($remainderBits > 0) {
+                $mask = (0xFF << (8 - $remainderBits)) & 0xFF;
+                if ((ord($ipBin[$fullBytes]) & $mask) !== (ord($subnetBin[$fullBytes]) & $mask)) {
+                    continue;
+                }
+            }
+
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * @param string $remoteIp
+     * @return bool
+     */
+    protected function isIpAllowed($remoteIp)
+    {
+        $allowed = $this->normalizeIpList($this->config['allowed_ips'] ?? array());
+
         if (empty($allowed)) {
             return true;
         }
 
-        if ($remoteIp === '') {
-            return false;
-        }
-
-        return in_array($remoteIp, $allowed, true);
+        return $this->ipMatchesList($remoteIp, $allowed);
     }
 
     /**

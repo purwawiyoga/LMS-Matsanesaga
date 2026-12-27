@@ -21,15 +21,28 @@
                         <div class="row">
                             <?php
                             $tileTones = ['tone-blue', 'tone-orange', 'tone-emerald', 'tone-violet', 'tone-sky', 'tone-rose'];
-                            foreach ($menu as $mIdx => $m):
-                                $tTone = $tileTones[$mIdx % count($tileTones)];
+                            $tileIndex = 0;
+                            foreach ($menu as $m):
+                                $mLink = strtolower((string) ($m->link ?? ''));
+                                if (strpos($mLink, 'pengumuman') !== false) {
+                                    continue;
+                                }
+                                $mTitle = (string) ($m->title ?? '');
+                                $mTitleLower = strtolower(trim($mTitle));
+                                if ($mTitleLower === 'absensi') {
+                                    $mTitle = 'Kehadiran E-Learning';
+                                } elseif ($mTitleLower === 'catatan') {
+                                    $mTitle = 'Catatan Guru';
+                                }
+                                $tTone = $tileTones[$tileIndex % count($tileTones)];
+                                $tileIndex++;
                                 ?>
                                 <div class="col-lg-2 col-sm-3 col-4 mb-3 px-2">
                                     <a href="<?= base_url($m->link) ?>" class="siswa-menu-tile <?= $tTone ?>">
                                         <span class="siswa-menu-icon-wrap">
-                                            <img src="<?= base_url() ?>/assets/app/img/<?= $m->icon ?>" width="48" height="48" alt="<?= html_escape($m->title) ?>"/>
+                                            <img src="<?= base_url() ?>/assets/app/img/<?= $m->icon ?>" width="48" height="48" alt="<?= html_escape($mTitle) ?>"/>
                                         </span>
-                                        <span class="siswa-menu-label"><?= $m->title ?></span>
+                                        <span class="siswa-menu-label"><?= html_escape($mTitle) ?></span>
                                     </a>
                                 </div>
                             <?php endforeach; ?>
@@ -39,41 +52,13 @@
             </div>
             <div class="row">
                 <div class="col-12 col-lg-7 mb-4 mb-lg-0">
-                    <div class="ed-surface-card h-100">
-                        <div class="ed-card-head mb-3">
-                            <div class="ed-card-title-wrap">
-                                <span class="ui-card-icon tone-success"><i class="fas fa-bullhorn"></i></span>
-                                <div>
-                                    <h2 class="ed-card-title">Info &amp; Pengumuman</h2>
-                                    <p class="ed-card-sub">Kabar terbaru dari guru dan sekolah</p>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="konten-pengumuman">
-                            <div id="pengumuman">
-                            </div>
-                            <div id="loading-post" class="d-none">
-                                <div class="ui-skeleton mb-2" style="height: 18px; width: 45%;"></div>
-                                <div class="ui-skeleton mb-3" style="height: 56px; width: 100%;"></div>
-                                <div class="ui-skeleton mb-2" style="height: 18px; width: 38%;"></div>
-                                <div class="ui-skeleton" style="height: 56px; width: 100%;"></div>
-                            </div>
-                            <div id="loadmore-post"
-                                 onclick="getPosts()"
-                                 class="text-center mt-4 loadmore d-none">
-                                <div class="btn btn-default btn-sm">Muat Timeline lainnya ...</div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-                <div class="col-12 col-lg-5 d-flex flex-column" style="gap: 1.25rem;">
-                    <div class="ed-surface-card p-0 overflow-hidden">
+                    <div class="ed-surface-card p-0 overflow-hidden h-100">
                         <div class="ed-card-head px-4 pt-3 pb-2 mb-0">
                             <div class="ed-card-title-wrap">
                                 <span class="ui-card-icon tone-accent"><i class="fas fa-clock"></i></span>
                                 <div>
                                     <h2 class="ed-card-title">Jadwal Hari Ini</h2>
-                                    <p class="ed-card-sub">Timeline mata pelajaran</p>
+                                    <p class="ed-card-sub">Timeline mata pelajaran (sinkron dari App Workspace)</p>
                                 </div>
                             </div>
                             <button type="button" onclick="loadJadwal()" class="btn btn-sm btn-outline-secondary" title="Muat ulang">
@@ -145,8 +130,9 @@
                             </div>
                         <?php endif; ?>
                     </div>
-
-                    <div class="ed-surface-card" data-mini-calendar></div>
+                </div>
+                <div class="col-12 col-lg-5 d-flex flex-column" style="gap: 1.25rem;">
+                    <div class="ed-surface-card h-100" data-mini-calendar></div>
                 </div>
             </div>
         </div>

@@ -33,21 +33,30 @@
 <script>
     const page = '<?= $this->uri->segment(1)?>';
     const pageact = '<?= $this->uri->segment(2); ?>';
+    <?php
+    $gcbtIntegrationCfg = [];
+    $gcbtCfgFile = APPPATH . 'config' . DIRECTORY_SEPARATOR . 'integration.php';
+    if (is_file($gcbtCfgFile)) {
+        $gcbtLoaded = require $gcbtCfgFile;
+        if (is_array($gcbtLoaded)) {
+            $gcbtIntegrationCfg = $gcbtLoaded;
+        }
+    }
+    $gcbtReadonlyEnabled = array_key_exists('readonly_synced_modules', $gcbtIntegrationCfg)
+        ? (bool) $gcbtIntegrationCfg['readonly_synced_modules']
+        : true;
+    ?>
+    const readonlySyncedEnabled = <?= $gcbtReadonlyEnabled ? 'true' : 'false' ?>;
+    const readonlyPages = [
+        'datatahun', 'datamapel', 'datasiswa', 'datakelas', 'dataguru',
+        'cbtjenis', 'cbtsesi', 'cbtruang', 'cbtsesisiswa', 'cbtnomorpeserta',
+        'cbtalokasi', 'settings'
+    ];
     const menus = [
         {
             'header': 'HOME', 'cbt': '1',
             'menu': [
                 {'name': 'Dashboard', 'link': 'dashboard', 'icon': 'fas fa-desktop', 'cbt': '1'},
-                {
-                    'name': 'Data Umum', 'icon': 'fas fa-server', 'cbt': '1',
-                    'submenu': [
-                        {'name':"Tahun Pelajaran", 'link':"datatahun", 'icon': 'far fa-calendar-check'},
-                        {'name':"Mata Pelajaran", 'link':"datamapel", 'icon': 'fa fa-book'},
-                        {'name':"Siswa", 'link':"datasiswa", 'icon': 'fa fa-users'},
-                        {'name':"Kelas / Rombel", 'link':"datakelas", 'icon': 'fa fa-school'},
-                        {'name':"Guru", 'link':"dataguru", 'icon': 'fa fa-chalkboard-teacher'}
-                    ]
-                },
                 {
                     'name': 'Data E-Learning', 'icon': 'fas fa-chalkboard', 'cbt': '1',
                     'submenu': [
@@ -57,16 +66,10 @@
                     ]
                 },
                 {
-                    'name': 'Data Ujian', 'icon': 'fa fa-user-graduate', 'cbt': '1',
+                    'name': 'Pelaksanaan CBT', 'icon': 'fa fa-user-graduate', 'cbt': '1',
                     'submenu': [
-                        {'name':"Jenis Ujian", 'link':"cbtjenis", 'icon': 'fa fa-project-diagram'},
-                        {'name':"Sesi", 'link':"cbtsesi", 'icon': 'far fa-clock'},
-                        {'name':"Ruang", 'link':"cbtruang", 'icon': 'fa fa-door-open'},
-                        {'name':"Atur Ruang/Sesi", 'link':"cbtsesisiswa", 'icon': 'fa fa-user-clock'},
-                        {'name':"Nomor Peserta", 'link':"cbtnomorpeserta", 'icon': 'far fa-id-card'},
                         {'name':"Bank Soal", 'link':"cbtbanksoal", 'icon': 'far fa-folder-open'},
                         {'name':"Jadwal", 'link':"cbtjadwal", 'icon': 'far fa-calendar-alt'},
-                        {'name':"Alokasi Waktu", 'link':"cbtalokasi", 'icon': 'fa fa-clock-o'},
                         {'name':"Token", 'link':"cbttoken", 'icon': 'fa fa-key'}
                     ]
                 },
@@ -95,9 +98,35 @@
             ]
         },
         {
+            'header': 'DATA SINKRON APP (HANYA BACA)', 'cbt': '1',
+            'menu': [
+                {
+                    'name': 'Data Umum', 'icon': 'fas fa-server', 'cbt': '1',
+                    'submenu': [
+                        {'name':"Tahun Pelajaran", 'link':"datatahun", 'icon': 'far fa-calendar-check'},
+                        {'name':"Mata Pelajaran", 'link':"datamapel", 'icon': 'fa fa-book'},
+                        {'name':"Siswa", 'link':"datasiswa", 'icon': 'fa fa-users'},
+                        {'name':"Kelas / Rombel", 'link':"datakelas", 'icon': 'fa fa-school'},
+                        {'name':"Guru", 'link':"dataguru", 'icon': 'fa fa-chalkboard-teacher'}
+                    ]
+                },
+                {
+                    'name': 'Pengaturan Ujian App', 'icon': 'fas fa-sliders-h', 'cbt': '1',
+                    'submenu': [
+                        {'name':"Jenis Ujian", 'link':"cbtjenis", 'icon': 'fa fa-project-diagram'},
+                        {'name':"Sesi", 'link':"cbtsesi", 'icon': 'far fa-clock'},
+                        {'name':"Ruang", 'link':"cbtruang", 'icon': 'fa fa-door-open'},
+                        {'name':"Atur Ruang/Sesi", 'link':"cbtsesisiswa", 'icon': 'fa fa-user-clock'},
+                        {'name':"Nomor Peserta", 'link':"cbtnomorpeserta", 'icon': 'far fa-id-card'},
+                        {'name':"Alokasi Waktu", 'link':"cbtalokasi", 'icon': 'fa fa-clock-o'},
+                    ]
+                },
+                {'name': 'Profile Sekolah', 'link': 'settings', 'icon': 'fas fa-university', 'cbt': '1'},
+            ]
+        },
+        {
             'header': 'PENGATURAN',  'cbt': '1',
             'menu': [
-                {'name': 'Profile Sekolah', 'link': 'settings', 'icon': 'fas fa-university', 'cbt': '1',},
                 {
                     'name': 'User Management', 'icon': 'fa fa-users-cog', 'cbt': '1',
                     'submenu': [
@@ -105,7 +134,7 @@
                     ]
                 },
                 {
-                    'name': 'Database', 'icon': 'fa fa-users-cog', 'cbt': '1',
+                    'name': 'Database', 'icon': 'fa fa-database', 'cbt': '1',
                     'submenu': [
                         {'name': 'Backup', 'link':"dbmanager", 'icon': 'fas fa-database'}
                     ]
@@ -167,5 +196,20 @@
                 </li>`;
         }
     })
-    $('#tree-menus').html(htmlMenu)
+    $('#tree-menus').html(htmlMenu);
+
+    if (readonlySyncedEnabled && readonlyPages.includes(page)) {
+        $(function () {
+            const target = $('.content-wrapper .content').first();
+            if (target.length && !$('#readonly-sync-banner').length) {
+                target.prepend(
+                    '<div id="readonly-sync-banner" class="alert alert-info shadow-sm mx-2 mt-2 mb-3" role="status">' +
+                    '<i class="fas fa-lock mr-2"></i>' +
+                    '<strong>Mode Hanya Baca:</strong> Data ini disinkronkan otomatis dari App Workspace. ' +
+                    'Untuk mengubah data, lakukan di App lalu sinkronkan ulang.' +
+                    '</div>'
+                );
+            }
+        });
+    }
 </script>

@@ -16,10 +16,10 @@ Integrasi dibangun sepenuhnya di luar 67 controller/model bawaan yang terobfuska
 |---|---|---|
 | Konfigurasi & Hardening | `application/config/config.php`, `application/config/integration.php`, `application/config/hooks.php` | Mengaktifkan hooks (`enable_hooks = TRUE`), cookie HttpOnly/Secure/SameSite, pengecualian CSRF `integration_api/.*`, serta eksternalisasi secret & `encryption_key`. |
 | Library Klien & Verifikasi HMAC | `application/libraries/Integration_client.php` | Menandatangani panggilan keluar ke Workspace (`consumeSsoTicket`, `sendResult`) dan memverifikasi request HMAC masuk + anti-replay `integration_nonces`. |
-| Model Integrasi | `application/models/Integration_model.php` | Sinkronisasi idempoten `syncEvent`, manajemen tautan siswa/guru/event, pencatatan `integration_cbt_attempts` (UUIDv4), arsip sebelum reset, outbox transaksi, backoff, dan pembersihan nonce. |
-| Controller SSO | `application/controllers/Sso.php` | Menangani `GET /sso/launch?ticket=...`, konsumsi tiket server-to-server, pembentukan sesi Ion Auth, dan redirect siswa ke `siswa/konfirmasi/{id_jadwal}` (token 6 digit tetap wajib) atau guru ke `cbtbanksoal`. |
-| Controller Integration API | `application/controllers/Integration_api.php` | Endpoint `POST /integration_api/sync_event`, `GET /integration_api/health`, `POST /integration_api/retry_outbox`. |
-| Lifecycle & Security Hooks | `application/hooks/Integration_hooks.php` | `pre_controller` (blokir auth lokal non-admin & arsip percobaan sebelum `Siswa/ulangiUjian` atau `Siswa/applyAction`), `post_controller_constructor` (scope guru/siswa berbasis live DB), `post_controller` (finalisasi/re-grade & flush outbox; guard `Db_log` untuk `Integration_api`/`Sso`). |
+| Model Integrasi | `application/models/Integration_model.php` | Sinkronisasi idempoten `syncMaster`, `syncEvent`, `renameClass`, `deactivateEvent`, manajemen tautan siswa/guru/event (termasuk tautan manual `garuda_entity_id` / `GARUDA-{id}`), pencatatan `integration_cbt_attempts` (UUIDv4), arsip sebelum reset (+ antrean `reset_archived`), outbox transaksi, backoff, status `permanent_failed`, dan pembersihan nonce. |
+| Controller SSO | `application/controllers/Sso.php` | Menangani `GET /sso/launch?ticket=...`, konsumsi tiket server-to-server, portal SSO (`portal_lms`/`portal_cbt`), penolakan akses siswa saat `grading_closed = 1`, pembentukan sesi Ion Auth, dan redirect siswa ke `siswa/konfirmasi/{id_jadwal}` (token 6 digit tetap wajib) atau guru ke `cbtbanksoal`. |
+| Controller Integration API | `application/controllers/Integration_api.php` | Endpoint `POST /integration_api/sync_master`, `POST /integration_api/sync_event`, `POST /integration_api/rename_class`, `POST /integration_api/deactivate_event`, `GET /integration_api/health`, `POST /integration_api/retry_outbox`. |
+| Lifecycle & Security Hooks | `application/hooks/Integration_hooks.php` | `pre_controller` (fail-closed `503` jika DB tak terjangkau pada auth lokal, blokir auth lokal non-admin & arsip percobaan sebelum `Siswa/ulangiUjian` atau `Siswa/applyAction`), `post_controller_constructor` (scope guru/siswa berbasis live DB), `post_controller` (finalisasi/re-grade & flush outbox; guard `Db_log` untuk `Integration_api`/`Sso`). |
 | Skrip CLI | `scripts/migrate_cbt_integration.php`, `scripts/integration_retry_outbox.php` | Migrasi database aditif + `LPAD` NISN, serta cron retry outbox & purge nonce. |
 
 ### 1.2 Batasan Isolasi & Data
@@ -27,7 +27,7 @@ Integrasi dibangun sepenuhnya di luar 67 controller/model bawaan yang terobfuska
 - **GarudaCBT tidak pernah terhubung ke database RDM** (`mysql_rdm` hanya dibaca secara read-only oleh Laravel Workspace).
 - **Isolasi Sesi & Kredensial:** GarudaCBT tidak pernah menerima atau memverifikasi password Laravel. Pengguna yang disinkronkan dibuat dengan hash bcrypt acak yang tidak dapat dipakai untuk login lokal.
 - **Tanpa Jawaban Siswa di Callback:** `Integration_model::buildResultPayload` hanya mengirim skor komponen (`pg`, `kompleks`, `jodohkan`, `isian`, `esai`, `total`) dan metadata percobaan ke `POST /api/v1/cbt/results`.
-- **Stage-1 Allowlist:** `Integration_api::validateStage1Allowlist` dan `Sso::launch` hanya mengizinkan `event_source = 'exam_schedule'`, `audience_type = 'internal_student'`, dan `participant_type = 'student'` (menolak tipe lain dengan HTTP `422`), sementara skema `integration_student_links` (`participant_type`, `workspace_participant_id`, `is_temporary`, `expires_at`) dan `integration_exam_events` (`virtual_class_id`) tetap siap untuk peserta non-siswa di tahap berikutnya.
+- **Stage-3 Allowlist:** `Integration_api::validateStage1Allowlist` dan `Sso::launch` mendukung `event_source` (`exam_schedule`, `competition_event`, `ppdb_selection`, ditambah portal SSO `portal_lms`/`portal_cbt`), `audience_type` (`internal_student`, `external_participant`), dan `participant_type` (`student`, `competition_participant`, `ppdb_applicant`). Tipe lain di luar allowlist ditolak dengan HTTP `422`. Skema `integration_student_links` (`participant_type`, `workspace_participant_id`, `is_temporary`, `expires_at`) dan `integration_exam_events` (`virtual_class_id`, `grading_closed`) mengelola isolasi peserta eksternal maupun status penutupan penilaian.
 
 ---
 
@@ -69,8 +69,10 @@ CBT_INTEGRATION_KEY=garudacbt-prod
 CBT_HMAC_SECRET=<random-64-hex-secret>
 # Opsional untuk rotasi multi-key:
 # CBT_HMAC_SECRETS_JSON={"garudacbt-prod":"<secret-1>","garudacbt-next":"<secret-2>"}
-# Opsional pembatasan IP server Workspace yang memanggil /integration_api/*:
+# Opsional pembatasan IP server Workspace yang memanggil /integration_api/* (mendukung CIDR):
 CBT_ALLOWED_IPS=10.10.1.10,127.0.0.1
+# Opsional daftar reverse proxy tepercaya agar CF-Connecting-IP / X-Forwarded-For hanya dibaca dari proxy ini:
+CBT_TRUSTED_PROXIES=127.0.0.1,10.10.0.0/16
 CBT_HMAC_TOLERANCE_SECONDS=300
 CBT_HTTP_TIMEOUT_SECONDS=10
 CBT_VERIFY_SSL=true
@@ -90,6 +92,7 @@ return [
     //     'garudacbt-prod' => '<secret-1>',
     // ],
     'allowed_ips' => ['10.10.1.10'],
+    'trusted_proxies' => ['127.0.0.1', '10.10.0.0/16'],
     'hmac_tolerance_seconds' => 300,
     'http_timeout_seconds' => 10,
     'verify_ssl' => true,
@@ -113,10 +116,13 @@ Pastikan pengaturan berikut tetap aktif di production:
 
 | Endpoint | Method | Penjelasan |
 |---|---|---|
-| `/integration_api/sync_event` | `POST` | Menerima payload event dari Workspace, validasi term aktif (`master_tp` & `master_smt`), upsert guru/siswa/kelas/mapel, `cbt_sesi_siswa`, `cbt_nomor_peserta`, draft 1-to-1 `cbt_bank_soal` (`status = 0`) & `cbt_jadwal` (`status = 0`), dan pencabutan peserta/guru yang dihapus. |
-| `/integration_api/health` | `GET` | Mengembalikan `php_version`, `app_version`, `active_term`, serta jumlah outbox `pending`, `failed`, dan `sent`. |
-| `/integration_api/retry_outbox` | `POST` | Menjalankan retry outbox atas permintaan Workspace (mendukung parameter JSON opsional `force`, `attempt_id`, `limit`). |
-| `/sso/launch?ticket=<token>` | `GET` | Endpoint browser untuk siswa/guru dari Workspace. Memanggil `POST /api/v1/cbt/sso/consume` di Workspace sebelum membentuk sesi Ion Auth. |
+| `/integration_api/sync_master` | `POST` | Lapis 1: sinkronisasi master semester aktif (`classes`, `subjects`, `teachers`, `students`, `timetables`, `class_renames`, dan opsi `deactivate_missing_students`). |
+| `/integration_api/sync_event` | `POST` | Menerima payload event (`exam_schedule`, `competition_event`, `ppdb_selection`), validasi term aktif, upsert guru/siswa (termasuk tautan manual `garuda_entity_id`/`GARUDA-{id}`), ruang/sesi/pengawas, draft 1-to-1 `cbt_bank_soal` & `cbt_jadwal`, serta pencabutan peserta/guru yang dihapus. Konflik `nisn_conflict`/`manual_link_not_found` dilaporkan per siswa pada array `conflicts`. |
+| `/integration_api/rename_class` | `POST` | Mengubah nama kelas secara in-place pada semester aktif (atau merge non-destruktif ke target yang sudah ada). |
+| `/integration_api/deactivate_event` | `POST` | Menonaktifkan jadwal & bank soal hasil sinkron secara non-destruktif ketika event dihapus/dinonaktifkan di Workspace. |
+| `/integration_api/health` | `GET` | Mengembalikan `php_version`, `app_version`, `active_term`, serta jumlah outbox `pending`, `failed`, `permanent_failed`, dan `sent`. |
+| `/integration_api/retry_outbox` | `POST` | Menjalankan retry outbox atas permintaan Workspace (parameter JSON opsional `force`, `attempt_id`, `limit`), memakai `http_timeout_seconds` konfigurasi. |
+| `/sso/launch?ticket=<token>` | `GET` | Endpoint browser untuk siswa/guru/admin dari Workspace (ujian maupun portal `portal_lms`/`portal_cbt`). Memanggil `POST /api/v1/cbt/sso/consume`, mendukung fallback tautan manual `GARUDA-{id}`, menolak siswa jika `grading_closed = 1`, lalu membentuk sesi Ion Auth. |
 
 #### Endpoint Workspace yang Dipanggil GarudaCBT
 
@@ -196,13 +202,14 @@ Opsi CLI yang didukung oleh `scripts/integration_retry_outbox.php`:
 
 ### 5.2 Mekanisme Exponential Backoff & Nonce Purge
 
-1. Ketika `Siswa/selesaiujian`, `Siswa/applyaction` (`force`), atau `Cbtnilai/*` selesai memproses nilai final, `Integration_model::finalizeOrUpdateAttempt` memasukkan entry ke `integration_result_outbox` dalam transaksi database, lalu `Integration_hooks::post_controller` melakukan *best-effort flush* (timeout 3 detik).
-2. Jika pengiriman langsung gagal atau Workspace mengembalikan HTTP non-2xx (termasuk `409 grading_closed`), baris tetap berada pada status `failed` dengan jadwal ulang (`Integration_model::markOutboxFailed`):
+1. Ketika `Siswa/selesaiujian`, `Siswa/applyaction` (`force`), atau `Cbtnilai/*` selesai memproses nilai final, `Integration_model::finalizeOrUpdateAttempt` memasukkan entry ke `integration_result_outbox` dalam transaksi database, lalu `Integration_hooks::post_controller` melakukan *best-effort flush* (timeout 3 detik). Retry manual (`POST /integration_api/retry_outbox`) dan cron CLI (`scripts/integration_retry_outbox.php`) menggunakan `http_timeout_seconds` dari konfigurasi.
+2. Jika pengiriman langsung gagal atau Workspace mengembalikan HTTP non-2xx sementara (termasuk `409 grading_closed` dan `5xx`), baris berada pada status `failed` dengan pesan error lengkap (`code: message` dari JSON Workspace) dan jadwal ulang (`Integration_model::markOutboxFailed`):
    - Percobaan ke-1 gagal → tunggu **60 detik**
    - Percobaan ke-2 gagal → tunggu **300 detik** (5 menit)
    - Percobaan ke-3 gagal → tunggu **900 detik** (15 menit)
    - Percobaan ke-4+ gagal → tunggu **3600 detik** (1 jam)
-3. Setiap kali `scripts/integration_retry_outbox.php` berjalan, skrip juga memanggil `Integration_model::purgeExpiredNonces()` untuk menghapus baris `integration_nonces` dengan `expires_at < UTC_NOW`.
+3. Jika Workspace mengembalikan HTTP **`422`** (error validasi permanen) atau `payload_json` rusak, baris ditandai **`permanent_failed`** (`next_retry_at = NULL`) agar tidak mengulang tanpa henti.
+4. Setiap kali `scripts/integration_retry_outbox.php` berjalan, skrip juga memanggil `Integration_model::purgeExpiredNonces()` untuk menghapus baris `integration_nonces` dengan `expires_at < UTC_NOW`.
 
 ---
 
@@ -224,7 +231,8 @@ Opsi CLI yang didukung oleh `scripts/integration_retry_outbox.php`:
 
 ### 6.3 Penanganan Reset Ujian, Koreksi Esai, Re-grading, & Grading Closure
 
-- **Reset / Ulangi Ujian:** Saat pengawas/admin menjalankan reset (`Siswa/ulangiUjian` atau `Siswa/applyAction`), `Integration_hooks::pre_controller` mengarsipkan percobaan aktif terakhir menjadi `attempt_status = 'reset_archived'`, `is_active = 0` sebelum tabel `cbt_durasi_siswa`/`cbt_soal_siswa` di-reset. Percobaan baru akan mendapat UUIDv4 baru dan `attempt_number + 1`.
+- **Reset / Ulangi Ujian:** Saat pengawas/admin menjalankan reset (`Siswa/ulangiUjian` atau `Siswa/applyAction`), `Integration_hooks::pre_controller` mengarsipkan percobaan aktif terakhir menjadi `attempt_status = 'reset_archived'`, `is_active = 0` sebelum tabel `cbt_durasi_siswa`/`cbt_soal_siswa` di-reset. Jika percobaan yang diarsipkan pada event sinkron sudah pernah `submitted` atau memiliki `grading_revision > 0`, GarudaCBT menaikkan `grading_revision` dan memasukkan status `reset_archived` ke `integration_result_outbox` agar Workspace ikut mengetahui reset tersebut. Percobaan baru akan mendapat UUIDv4 baru dan `attempt_number + 1`.
+- **Fail-Closed Autentikasi Lokal:** Apabila koneksi database gagal di `Integration_hooks::pre_controller` pada route `auth/cek_login`, `auth/forgot_password`, atau `auth/reset_password`, akses otomatis ditolak dengan HTTP **`503`** (fail-closed) alih-alih meloloskan request.
 - **Objektif Murni vs Esai/Isian:**
   - Bank soal dengan `tampil_esai == 0 && tampil_isian == 0` langsung berstatus `grading_status = 'final'` ketika siswa menyelesaikan ujian.
   - Bank soal dengan esai/isian tetap berstatus `pending_grading` sampai guru/admin menyelesaikan koreksi (`cbt_nilai.dikoreksi == 1` via `Cbtnilai`).
