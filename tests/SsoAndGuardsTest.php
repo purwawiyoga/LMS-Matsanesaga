@@ -1141,5 +1141,27 @@ require_once APPPATH . 'controllers' . DIRECTORY_SEPARATOR . 'Sso.php';
         );
     }
 
+    // 11. Regression: mobile layout CSS guards (brand-link position & grid overflow)
+    $modernUiCss = (string) file_get_contents(dirname(__DIR__) . '/assets/app/css/modern-ui.css');
+    garuda_test_assert(
+        preg_match('/\.main-sidebar\.modern-sidebar\s+\.brand-link\s*\{[^}]*position:\s*absolute;/s', $modernUiCss) === 1,
+        'modern-ui.css must position .brand-link absolutely inside .main-sidebar so it slides off-screen on mobile'
+    );
+    garuda_test_assert(
+        preg_match('/\.ed-bento-shell\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/s', $modernUiCss) === 1,
+        'modern-ui.css .ed-bento-shell must use minmax(0, 1fr) to prevent mobile horizontal overflow'
+    );
+    garuda_test_assert(
+        str_contains($modernUiCss, '.ui-workspace-back-btn'),
+        'modern-ui.css must define .ui-workspace-back-btn'
+    );
+
+    $modernSiswaCss = (string) file_get_contents(dirname(__DIR__) . '/assets/app/css/modern-siswa.css');
+    garuda_test_assert(
+        str_contains($modernSiswaCss, '.siswa-btn-workspace')
+        && str_contains($modernSiswaCss, '@media (max-width: 575.98px)'),
+        'modern-siswa.css must define .siswa-btn-workspace and compact mobile navbar rules'
+    );
+
     echo "[PASS] SsoAndGuardsTest\n";
 })();

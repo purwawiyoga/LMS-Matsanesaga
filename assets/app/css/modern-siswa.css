@@ -145,6 +145,39 @@ body.siswa-modern-shell .content.overlap {
   color: #ffffff !important;
 }
 
+@media (max-width: 575.98px) {
+  .siswa-navbar.main-header.navbar {
+    padding: 0 0.45rem;
+    gap: 0.25rem;
+    max-width: 100vw;
+  }
+  .siswa-nav-brand {
+    padding-left: 0.25rem !important;
+    padding-right: 0.25rem !important;
+  }
+  .siswa-nav-title {
+    max-width: 34vw;
+    font-size: 0.86rem;
+  }
+  .siswa-nav-meta {
+    font-size: 0.63rem;
+    max-width: 34vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .siswa-btn-back,
+  .siswa-btn-workspace,
+  .siswa-btn-logout,
+  .siswa-navbar .btn-theme-toggle {
+    width: 34px;
+    min-width: 34px;
+    height: 34px;
+    min-height: 34px;
+    padding: 0;
+    justify-content: center;
+  }
+}
+
 /* Student Identity Banner (top.php)
    -------------------------------------------------------------------------- */
 .siswa-profile-banner {
