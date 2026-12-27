@@ -543,6 +543,32 @@ td .btn, .card-tools .btn {
   color: var(--ui-text);
   box-shadow: var(--ui-shadow-xs);
 }
+
+/* Workspace Portal Back Button in Navbar */
+.ui-workspace-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  height: 38px;
+  padding: 0 0.78rem;
+  border-radius: var(--ui-radius-pill);
+  background-color: var(--ui-primary-soft);
+  border: 1px solid var(--ui-primary-ring);
+  color: var(--ui-primary);
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: all var(--ui-transition);
+}
+.ui-workspace-back-btn:hover,
+.ui-workspace-back-btn:focus {
+  background-color: var(--ui-primary);
+  border-color: var(--ui-primary);
+  color: #ffffff;
+  text-decoration: none;
+  box-shadow: var(--ui-shadow-xs);
+}
 .ui-cmd-kbd {
   font-family: var(--ui-font-mono);
   font-size: 0.68rem;

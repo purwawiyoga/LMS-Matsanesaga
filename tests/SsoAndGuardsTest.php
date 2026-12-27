@@ -1093,5 +1093,53 @@ require_once APPPATH . 'controllers' . DIRECTORY_SEPARATOR . 'Sso.php';
     garuda_test_assert(str_contains($siswaDash, 'Kehadiran E-Learning'), 'Student dashboard must label Absensi tile as Kehadiran E-Learning');
     garuda_test_assert(str_contains($siswaDash, 'Catatan Guru'), 'Student dashboard must label Catatan tile as Catatan Guru');
 
+    // 10. Regression: "Kembali ke Akun" workspace button helper & mounts across all role navbars
+    $workspaceBackFile = dirname(__DIR__) . '/application/views/_templates/workspace_back_button.php';
+    garuda_test_assert(is_file($workspaceBackFile), 'Shared workspace_back_button.php partial must exist');
+
+    if (! defined('GARUDA_WORKSPACE_BACK_HELPER_ONLY')) {
+        define('GARUDA_WORKSPACE_BACK_HELPER_ONLY', true);
+    }
+    require_once $workspaceBackFile;
+
+    garuda_test_assert(
+        garuda_resolve_workspace_akun_url(['workspace_url' => 'https://workspace.example.test/']) === 'https://workspace.example.test/akun',
+        'Configured workspace_url must resolve cleanly to /akun'
+    );
+    garuda_test_assert(
+        garuda_resolve_workspace_akun_url(['workspace_url' => 'https://workspace.example.test/akun/']) === 'https://workspace.example.test/akun',
+        'Configured workspace_url ending with /akun must not duplicate /akun'
+    );
+    garuda_test_assert(
+        garuda_resolve_workspace_akun_url(['workspace_url' => ''], 'garudacbt.test') === 'http://app.test/akun',
+        'Local .test host fallback must resolve to http://app.test/akun'
+    );
+    garuda_test_assert(
+        garuda_resolve_workspace_akun_url(['workspace_url' => ''], 'cbt.matsanesaga.web.id') === 'https://app.matsanesaga.web.id/akun',
+        'matsanesaga.web.id host fallback must resolve to https://app.matsanesaga.web.id/akun'
+    );
+    garuda_test_assert(
+        garuda_resolve_workspace_akun_url(['workspace_url' => ''], 'cbt.mtsn1trenggalek.sch.id') === 'https://mtsn1trenggalek.sch.id/akun',
+        'mtsn1trenggalek.sch.id host fallback must resolve to https://mtsn1trenggalek.sch.id/akun'
+    );
+    garuda_test_assert(
+        garuda_resolve_workspace_akun_url(['workspace_url' => ''], 'example.org') === '',
+        'Unknown host with empty workspace_url must return empty string'
+    );
+
+    $navbarFiles = [
+        dirname(__DIR__) . '/application/views/_templates/dashboard/navbar.php',
+        dirname(__DIR__) . '/application/views/members/guru/templates/navbar.php',
+        dirname(__DIR__) . '/application/views/members/siswa/templates/header.php',
+        dirname(__DIR__) . '/application/views/members/siswa/templates/navbar.php',
+    ];
+    foreach ($navbarFiles as $navbarFile) {
+        $navbarContents = (string) file_get_contents($navbarFile);
+        garuda_test_assert(
+            str_contains($navbarContents, 'workspace_back_button.php'),
+            'Navbar template must include workspace_back_button.php: ' . $navbarFile
+        );
+    }
+
     echo "[PASS] SsoAndGuardsTest\n";
 })();

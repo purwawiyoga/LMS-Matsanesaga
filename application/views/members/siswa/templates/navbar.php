@@ -14,4 +14,9 @@
         <br>
         <small>Belajar kapanpun dimanapun</small>
     </div>
+
+    <?php
+    $workspaceBackVariant = 'siswa-legacy';
+    include APPPATH . 'views/_templates/workspace_back_button.php';
+    ?>
 </nav>

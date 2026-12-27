@@ -19,6 +19,10 @@
                 <span class="ui-cmd-kbd d-none d-lg-inline">Ctrl K</span>
             </button>
         </li>
+        <?php
+        $workspaceBackVariant = 'navbar';
+        include APPPATH . 'views/_templates/workspace_back_button.php';
+        ?>
         <li class="nav-item">
             <button type="button" class="btn-theme-toggle js-theme-toggle" aria-label="Ganti Tema" aria-pressed="false">
                 <span class="icon-moon"><i class="fas fa-moon"></i></span>

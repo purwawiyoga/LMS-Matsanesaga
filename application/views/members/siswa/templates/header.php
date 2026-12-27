@@ -190,6 +190,14 @@ $body_mode_class = $is_exam ? 'is-cbt-exam' : 'siswa-has-bottom-nav';
             </ul>
             <ul class="navbar-nav <?= $display_logout ?>">
                 <li class="nav-item">
+                    <?php
+                    $workspaceBackVariant = 'siswa';
+                    include APPPATH . 'views/_templates/workspace_back_button.php';
+                    ?>
+                </li>
+            </ul>
+            <ul class="navbar-nav <?= $display_logout ?>">
+                <li class="nav-item">
                     <button onclick="logout()" class="btn siswa-btn-logout">
                         <span class="d-none d-sm-inline-block mr-1">Keluar</span><i class="fas fa-sign-out-alt"></i>
                     </button>

@@ -124,6 +124,27 @@ body.siswa-modern-shell .content.overlap {
   color: #ffffff !important;
 }
 
+.siswa-btn-workspace {
+  min-height: 36px;
+  height: 36px;
+  padding: 0 0.72rem;
+  border-radius: var(--ui-radius-pill);
+  background-color: var(--ui-primary-soft) !important;
+  border: 1px solid var(--ui-primary-ring) !important;
+  color: var(--ui-primary) !important;
+  font-size: 0.82rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+.siswa-btn-workspace:hover,
+.siswa-btn-workspace:focus {
+  background-color: var(--ui-primary) !important;
+  border-color: var(--ui-primary) !important;
+  color: #ffffff !important;
+}
+
 /* Student Identity Banner (top.php)
    -------------------------------------------------------------------------- */
 .siswa-profile-banner {
